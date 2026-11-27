@@ -72,6 +72,12 @@ class LineAssembler(
     private val buf = StringBuilder()
     private var discarding = false
 
+    /** 연결이 끊기면 호출. 이전 연결에서 받다 만 줄이 다음 연결의 첫 메시지 앞에 붙지 않게 한다. */
+    fun reset() {
+        buf.setLength(0)
+        discarding = false
+    }
+
     fun feed(bytes: ByteArray) {
         for (b in bytes) {
             val c = (b.toInt() and 0xFF).toChar()

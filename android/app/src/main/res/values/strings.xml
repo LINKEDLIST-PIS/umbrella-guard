@@ -6,7 +6,9 @@
     <string name="channel_status">보관 상태</string>
     <string name="channel_alarm">도난 경보</string>
     <string name="status_connecting">기기 연결 확인 중</string>
-    <string name="status_guarding">우산 보관 중</string>
+    <string name="status_connected">기기 연결됨 · 해제 상태</string>
+    <string name="status_guarding">우산 보관 중 · 연결됨</string>
+    <string name="status_alarm">도난 경보 발생</string>
 
     <!-- 상태 표시 (APP_SPEC F-2) -->
     <string name="state_disconnected">연결 안 됨</string>

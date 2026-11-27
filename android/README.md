@@ -26,16 +26,22 @@ app/src/main/java/com/umbrellaguard/app/
 │  ├─ Hm10.kt          UUID, 20바이트 제한, 광고 이름            [구현됨]  APP_SPEC 2, 5.2
 │  ├─ Protocol.kt      메시지 파싱, 명령, 줄 재조립               [구현됨]  APP_SPEC 3, F-4
 │  ├─ QrPayload.kt     QR 형식 UG1 파싱 (PIN 가림, 지우기)        [구현됨]  APP_SPEC 4.4
-│  ├─ GuardUiState.kt  UI 상태
-│  ├─ BleClient.kt     스캔, 연결, GATT 큐, 재연결, 본딩          [골격]    APP_SPEC 5.3, 5.3.1
-│  └─ GuardService.kt  Foreground Service (연결 소유)             [골격]    APP_SPEC 5.4
+│  ├─ GuardUiState.kt  UI 상태 (화면과의 약속)                    [구현됨]  APP_SPEC 5.5
+│  ├─ BleClient.kt     스캔, 연결, Notify, 송수신, 재연결          [구현됨, 본딩/PIN 은 TODO]  APP_SPEC 5.3
+│  ├─ GattQueue.kt     GATT 작업 순서 보장                        [구현됨]  APP_SPEC 5.3-3
+│  ├─ CommandTracker.kt 명령 완료 판정, 1초 재전송                 [구현됨]  APP_SPEC F-3, 3.2
+│  ├─ BleLog.kt        TX/RX/상태 로그                            [구현됨]
+│  └─ GuardService.kt  Foreground Service (연결 유지)             [구현됨, 경보/끊김 알림 TODO]  APP_SPEC 5.4
 ├─ notify/Notifications.kt  알림 채널 2개                         [채널 구현, 경보 알림 TODO]
 ├─ data/DeviceStore.kt      등록된 MAC 저장 (PIN은 저장 안 함)    [구현됨]
 ├─ ui/DeviceScreen.kt       상태, 보관 시작/해제 버튼             [화면만]  F-2, F-3
 ├─ ui/RegisterScreens.kt    QR 등록, 수동 등록                    [골격]    F-1, F-1b
 └─ MainActivity.kt, UmbrellaGuardApp.kt
-app/src/test/                Protocol, QrPayload 단위 테스트
+app/src/debug/               BLE 테스트 화면 (디버그 빌드 전용, "UG BLE 테스트" 아이콘)
+app/src/test/                Protocol, QrPayload, GattQueue, CommandTracker 단위 테스트
 ```
+
+통신 코어의 흐름도와 파일·함수별 설명은 [docs/BLE_CORE.md](docs/BLE_CORE.md)에 있습니다.
 
 - `AndroidManifest.xml`의 권한은 APP_SPEC 5.1과 같습니다.
 - `[골격]`인 파일에는 구현할 내용을 명세 절 번호와 함께 `TODO`로 적어 두었습니다.
