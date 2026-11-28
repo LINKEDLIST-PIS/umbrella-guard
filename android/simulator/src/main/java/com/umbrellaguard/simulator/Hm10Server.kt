@@ -144,7 +144,7 @@ class Hm10Server private constructor(context: Context) {
     fun reboot() {
         handler.post {
             SimLog.evt("재부팅 -> 연결 끊고 DISARMED 로 초기화")
-            central?.let { server?.cancelConnection(it) }
+            central?.let { forceDisconnect(it) }
             sim.reboot()
         }
     }
@@ -154,7 +154,7 @@ class Hm10Server private constructor(context: Context) {
         handler.post {
             val c = central ?: return@post SimLog.err("연결된 폰 없음")
             SimLog.evt("기기 쪽에서 연결 끊기: ${c.address}")
-            server?.cancelConnection(c)
+            forceDisconnect(c)
         }
     }
 
@@ -320,6 +320,31 @@ class Hm10Server private constructor(context: Context) {
             if (_state.value.running) startAdvertising(includeName = true)
         }
     }
+
+    /**
+     * 기기 쪽에서 연결을 끊는다.
+     * 안드로이드 GATT 서버의 cancelConnection() 은 폰(클라이언트)이 잡고 있는 연결을 끊지 못하는 경우가 많다.
+     * 1.5 초 뒤에도 연결돼 있으면 알려진 우회법(connect 후 cancelConnection)을 한 번 더 쓰고,
+     * 그래도 안 되면 로그로 알린다.
+     */
+    private fun forceDisconnect(device: BluetoothDevice) {
+        val s = server ?: return
+        s.cancelConnection(device)
+        handler.postDelayed({
+            if (central != device || !isLinkUp(device)) return@postDelayed
+            SimLog.evt("cancelConnection 으로 안 끊김 -> connect 후 다시 끊기 시도")
+            s.connect(device, false)
+            s.cancelConnection(device)
+            handler.postDelayed({
+                if (central == device && isLinkUp(device)) {
+                    SimLog.err("연결 끊기 실패 (안드로이드 제약). 대신 패드 블루투스를 껐다 켜서 시험하세요")
+                }
+            }, 2_000)
+        }, 1_500)
+    }
+
+    private fun isLinkUp(device: BluetoothDevice) =
+        manager?.getConnectionState(device, BluetoothProfile.GATT_SERVER) == BluetoothProfile.STATE_CONNECTED
 
     private fun resetLink() {
         notifyOn = false
