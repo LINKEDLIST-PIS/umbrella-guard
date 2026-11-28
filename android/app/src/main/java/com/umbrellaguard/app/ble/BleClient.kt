@@ -89,6 +89,9 @@ class BleClient(context: Context) {
     /** 이번 연결에서 서비스 캐시를 비우고 다시 검색했는지 */
     private var serviceRetried = false
 
+    /** 지금 대상 기기와 한 번이라도 CONNECTED 까지 갔는지. 그렇다면 일시적 오류에도 포기하지 않는다. */
+    private var everReady = false
+
     private val reconnectRunnable = Runnable { openGatt(autoConnect = false) }
     private val scanStopRunnable = Runnable { stopScanInternal() }
     private val opTimeoutRunnable = Runnable {
@@ -141,6 +144,7 @@ class BleClient(context: Context) {
             closeGatt()
             targetAddress = address
             retryCount = 0
+            everReady = false
             _state.value = GuardUiState(address = address) // 이전 기기의 상태를 지운다
             openGatt(autoConnect = false)
         }
@@ -344,6 +348,11 @@ class BleClient(context: Context) {
                 enqueueOp("discoverServices") { g.discoverServices() }
                 return
             }
+            if (everReady) {
+                // 이미 한 번 정상 연결했던 기기다. 기기 재부팅 직후 등 일시적인 상황으로 보고 계속 다시 연결한다.
+                BleLog.err("FFE0/FFE1 없음 - 이전에 연결됐던 기기라 잠시 뒤 다시 연결")
+                return dropConnection()
+            }
             fail(GuardError.SERVICE_NOT_FOUND, "FFE0/FFE1 없음 - HM-10 이 아닌 기기")
             return disconnectInternal()
         }
@@ -374,6 +383,7 @@ class BleClient(context: Context) {
         completeOp()
         when {
             status == BluetoothGatt.GATT_SUCCESS -> {
+                everReady = true
                 setConnection(Connection.CONNECTED)
                 _state.update { it.copy(error = null) }
                 // APP_SPEC 3.3: Notify 를 켜기 전에 기기가 보낸 STATE 는 사라지므로 항상 STATUS 를 보낸다.
