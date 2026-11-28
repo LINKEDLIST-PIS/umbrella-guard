@@ -10,7 +10,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.font.FontWeight
+import com.umbrellaguard.app.ble.Mode
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -73,6 +77,29 @@ class BleTestActivity : ComponentActivity() {
     }
 }
 
+/** 연결/기기 상태를 색으로 크게 표시 */
+@Composable
+private fun StatusBadge(connection: Connection, mode: Mode?) {
+    val (bg, label) = when {
+        connection == Connection.CONNECTING -> Color(0xFF757575) to "연결 중…"
+        connection != Connection.CONNECTED -> Color(0xFF424242) to "연결 안 됨"
+        mode == Mode.DISARMED -> Color(0xFF9E9E9E) to "해제"
+        mode == Mode.SETTLING -> Color(0xFFF9A825) to "준비 중"
+        mode == Mode.ARMED -> Color(0xFF2E7D32) to "보관 중"
+        mode == Mode.ALARM -> Color(0xFFC62828) to "경보!"
+        else -> Color(0xFF757575) to "상태 확인 중"
+    }
+    Text(
+        label,
+        color = Color.White,
+        fontWeight = FontWeight.Bold,
+        fontSize = 20.sp,
+        modifier = Modifier
+            .background(bg, RoundedCornerShape(8.dp))
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    )
+}
+
 private fun neededPermissions(): List<String> =
     BleClient.requiredPermissions() +
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -113,6 +140,14 @@ private fun BleTestScreen(client: BleClient, modifier: Modifier = Modifier) {
         }
 
         // ---- 현재 상태 (GuardUiState)
+        val alertCount = log.count { it.kind == BleLog.Kind.RX && it.text.startsWith("ALERT") }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            StatusBadge(state.connection, state.mode)
+            Column {
+                Text("경보(ALERT) 수신: ${alertCount}회", fontWeight = FontWeight.Bold)
+                Text("※ 경보 알림(F-5)은 아직 미구현. 이 표시와 로그로 확인", fontSize = 11.sp, color = Color.Gray)
+            }
+        }
         Text("연결: ${state.connection}   주소: ${state.address ?: "-"}")
         Text("기기 모드: ${state.mode ?: "-"}   처리 중: ${state.pendingCommand ?: "-"}")
         Text(

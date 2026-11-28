@@ -55,7 +55,7 @@ data class SimState(
  * 모든 처리는 메인 스레드(Handler)에서 한다. BLE 콜백은 메인 스레드로 옮긴다.
  */
 @SuppressLint("MissingPermission") // start() 에서 권한을 먼저 확인한다
-class Hm10Server(context: Context) {
+class Hm10Server private constructor(context: Context) {
 
     private val appContext = context.applicationContext
     private val manager = appContext.getSystemService(BluetoothManager::class.java)
@@ -295,9 +295,16 @@ class Hm10Server(context: Context) {
         if (newState == BluetoothProfile.STATE_CONNECTED) {
             val current = central
             if (current != null && current != device) {
-                SimLog.err("이미 ${current.address} 와 연결 중 -> ${device.address} 거절 (HM-10 은 한 대만)")
-                server?.cancelConnection(device)
-                return
+                // 폰은 블루투스 주소를 주기적으로 바꾼다. 예전 연결이 실제로는 끊겼는데
+                // 끊김 콜백을 못 받은 경우라면 새 연결로 교체한다.
+                val oldAlive = manager?.getConnectionState(current, BluetoothProfile.GATT_SERVER) ==
+                    BluetoothProfile.STATE_CONNECTED
+                if (oldAlive) {
+                    SimLog.err("이미 ${current.address} 와 연결 중 -> ${device.address} 거절 (HM-10 은 한 대만)")
+                    server?.cancelConnection(device)
+                    return
+                }
+                SimLog.evt("예전 연결(${current.address})은 이미 끊김 -> 새 연결로 교체")
             }
             central = device
             resetLink()
@@ -421,6 +428,15 @@ class Hm10Server(context: Context) {
     }
 
     companion object {
+        @Volatile
+        private var instance: Hm10Server? = null
+
+        /** 프로세스에 하나만 둔다. GATT 서버가 여러 개 열리면 폰이 엉뚱한 서버와 통신하게 된다. */
+        fun get(context: Context): Hm10Server =
+            instance ?: synchronized(this) {
+                instance ?: Hm10Server(context).also { instance = it }
+            }
+
         val SERVICE: UUID = UUID.fromString("0000ffe0-0000-1000-8000-00805f9b34fb")
         val CHAR: UUID = UUID.fromString("0000ffe1-0000-1000-8000-00805f9b34fb")
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")

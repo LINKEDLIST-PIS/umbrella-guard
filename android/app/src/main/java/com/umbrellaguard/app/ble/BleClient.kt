@@ -86,6 +86,9 @@ class BleClient(context: Context) {
     private var targetAddress: String? = null
     private var retryCount = 0
 
+    /** 이번 연결에서 서비스 캐시를 비우고 다시 검색했는지 */
+    private var serviceRetried = false
+
     private val reconnectRunnable = Runnable { openGatt(autoConnect = false) }
     private val scanStopRunnable = Runnable { stopScanInternal() }
     private val opTimeoutRunnable = Runnable {
@@ -333,9 +336,18 @@ class BleClient(context: Context) {
         }
         val c = g.getService(Hm10.SERVICE)?.getCharacteristic(Hm10.CHAR)
         if (c == null) {
+            // 안드로이드는 기기별로 서비스 목록을 기억(캐시)해 둔다. 기기 쪽 구성이 바뀌었으면 예전 목록이 나올 수 있어
+            // 한 번은 캐시를 비우고 다시 검색한다. 그래도 없으면 HM-10 이 아닌 기기로 본다.
+            if (!serviceRetried && refreshCache(g)) {
+                serviceRetried = true
+                BleLog.evt("FFE0 없음 -> 서비스 캐시를 비우고 다시 검색")
+                enqueueOp("discoverServices") { g.discoverServices() }
+                return
+            }
             fail(GuardError.SERVICE_NOT_FOUND, "FFE0/FFE1 없음 - HM-10 이 아닌 기기")
             return disconnectInternal()
         }
+        serviceRetried = false
         characteristic = c
         BleLog.evt("서비스 FFE0 찾음 -> Notify 켜기")
         enqueueOp("enableNotify") { enableNotify(g, c) }
@@ -529,6 +541,7 @@ class BleClient(context: Context) {
         tracker.reset()
         assembler.reset()
         characteristic = null
+        serviceRetried = false
         gatt?.let { g ->
             runCatching { g.disconnect() }
             runCatching { g.close() }
@@ -557,6 +570,14 @@ class BleClient(context: Context) {
     private fun hasPermissions(): Boolean = requiredPermissions().all {
         ContextCompat.checkSelfPermission(appContext, it) == PackageManager.PERMISSION_GRANTED
     }
+
+    /**
+     * 기기별 GATT 서비스 캐시를 비운다. 공개 API 가 없어 숨은 메서드 BluetoothGatt.refresh() 를 쓴다
+     * (널리 쓰이는 방법이지만 제조사에 따라 없을 수 있어 실패하면 false).
+     */
+    private fun refreshCache(g: BluetoothGatt): Boolean = runCatching {
+        g.javaClass.getMethod("refresh").invoke(g) as Boolean
+    }.getOrDefault(false)
 
     private fun isAuthError(status: Int) =
         status == BluetoothGatt.GATT_INSUFFICIENT_AUTHENTICATION ||

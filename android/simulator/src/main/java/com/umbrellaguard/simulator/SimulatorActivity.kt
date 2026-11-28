@@ -53,7 +53,8 @@ class SimulatorActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) // 시험 중 패드가 꺼지지 않게
-        server = Hm10Server(this)
+        // 화면 회전 등으로 Activity 가 다시 만들어져도 같은 서버를 쓴다 (서버가 여러 개 생기면 안 됨)
+        server = Hm10Server.get(this)
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize()) {
