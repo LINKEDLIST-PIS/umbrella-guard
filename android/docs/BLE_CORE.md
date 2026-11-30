@@ -14,11 +14,13 @@
 | 명령 완료 판정 (`OK:` + `STATE:`), 1초 무응답 시 재전송 1회 (CommandTracker) | ✅ | F-3, 3.2 |
 | 쪼개지거나 붙어서 오는 Notify를 줄 단위로 재조립 | ✅ | F-4 |
 | 끊기면 재연결 (133 오류는 1·2·4·8…30초 간격, 거리 끊김은 autoConnect) | ✅ | 5.3-2, 5.3-7 |
+| 블루투스를 껐다 켜면 다시 연결 | ✅ | F-7 |
+| 복구 불가 오류(권한, 본딩, 인증, HM-10 아님)면 재연결을 멈추고 서비스도 중지 | ✅ | 5.3.1-3 |
 | 본딩 확인 (디버그 빌드는 건너뜀), 인증 오류 감지 | ✅ | 5.3.1-2, 5.3.1-3 |
 | Foreground Service가 연결 유지, 상태 알림 문구 갱신 | ✅ | 5.4, F-7 |
 | TX/RX/상태 로그 (Logcat + 화면) | ✅ | R-2 기반 |
 | 디버그 전용 테스트 화면 (`UG BLE 테스트` 아이콘) | ✅ | - |
-| 본딩/PIN 자동 입력, QR 등록 | ⏳ 다음 단계 | F-1, 5.3.1 |
+| 본딩/PIN 자동 입력, QR 등록, 수동 등록 (`DevicePairer`, `ui/`) | ✅ | F-1, F-1a, F-1b, 5.3.1 |
 | 경보 알림, 끊김 10초 경고, 재시작 안내 | ⏳ 다음 단계 | F-5, F-6, F-8 |
 
 ### 전체 흐름
@@ -79,7 +81,10 @@ stateDiagram-v2
     CONNECTED --> CONNECTING: 끊김(거리 등) → autoConnect 로 자동 재연결
     CONNECTED --> CONNECTING: 명령 무응답(재전송 후) → 재연결
     CONNECTED --> DISCONNECTED: disconnect() / 인증 오류 / HM-10 아님
-    CONNECTING --> DISCONNECTED: disconnect() / 권한 없음 / 블루투스 꺼짐 / 본딩 없음
+    CONNECTING --> DISCONNECTED: disconnect() / 권한 없음 / 본딩 없음
+    CONNECTED --> DISCONNECTED: 블루투스 꺼짐 (연결 대상은 기억)
+    CONNECTING --> DISCONNECTED: 블루투스 꺼짐 (연결 대상은 기억)
+    DISCONNECTED --> CONNECTING: 블루투스 다시 켜짐
 ```
 
 ---
@@ -98,6 +103,7 @@ stateDiagram-v2
 |---|---|
 | `state: StateFlow<GuardUiState>` | 화면이 구독하는 상태 (연결, 기기 모드, 처리 중 명령, 오류, INFO) |
 | `scan: StateFlow<ScanState>` | 스캔 중 여부, 찾은 기기 목록 |
+| `gaveUp: SharedFlow<GuardError>` | 복구 불가 오류로 재연결을 포기했을 때 한 번 알림 (`GuardService`가 받아 서비스를 멈춤) |
 | `startScan(filterByName)` | FFE0(+이름 `UMBRELLA`) 필터로 최대 10초 스캔. 권한이 없거나 블루투스가 꺼져 있으면 오류 |
 | `stopScan()` | 스캔 중지 |
 | `connect(address)` | 해당 MAC에 연결하고, `disconnect()` 전까지 끊겨도 다시 연결 |
@@ -112,7 +118,7 @@ stateDiagram-v2
 |---|---|---|
 | 스캔 | `scanCallback` → `addFound()` | 찾은 기기를 목록에 추가 (주소 기준 중복 제거) |
 | | `stopScanInternal()` | 10초가 되거나 연결을 시작하면 스캔 종료 |
-| 연결 | `openGatt(autoConnect)` | 권한, 블루투스, **본딩 여부** 확인 후 `connectGatt` |
+| 연결 | `openGatt(autoConnect)` | 예약된 재시도를 지우고 남은 연결을 닫은 뒤(연결 중복 방지), 권한, 블루투스, **본딩 여부** 확인 후 `connectGatt` |
 | | `onConnectionChange()` | 연결되면 서비스 검색을 큐에 넣음. 끊기면 `closeGatt()` 후 재연결 예약 |
 | | `scheduleReconnect(wasReady)` | 쓰던 중 끊김이면 autoConnect=true, 연결 실패면 1·2·4·8…30초 백오프 |
 | | `onServicesFound()` | FFE0/FFE1을 찾으면 Notify 켜기를 큐에 넣음. 없으면 `SERVICE_NOT_FOUND` |
@@ -126,6 +132,8 @@ stateDiagram-v2
 | | `onCommandResult()` | 명령 완료/실패 처리. 무응답이면 `NO_RESPONSE` 후 재연결. INFO 무응답이면 proto=0으로 간주 |
 | 정리 | `dropConnection()` | 비정상 상황: 연결을 버리고 백오프로 재연결 |
 | | `disconnectInternal()` | 사용자 요청 또는 복구 불가: 끊고 재연결하지 않음 |
+| | `giveUp(error)` | 복구 불가 오류: 오류 표시 + `disconnectInternal()` + `gaveUp` 알림 |
+| | `onAdapterState()` | 블루투스 꺼짐: 연결을 닫고 대상은 기억. 켜짐: 백오프를 초기화하고 다시 연결 |
 | | `closeGatt()` | 큐, 명령 추적, 줄 버퍼를 비우고 **`disconnect()` + `close()`** (연결 슬롯 누수 방지) |
 | 보호 | `opTimeoutRunnable` | GATT 콜백이 5초 안에 안 오면 연결 재시작 |
 
@@ -192,7 +200,7 @@ Logcat 태그는 `BleClient`입니다. **PIN은 절대 기록하지 않습니다
 |---|---|
 | `start(context, address)` | `BLUETOOTH_CONNECT` 권한을 확인한 뒤 Foreground Service 시작 + 연결 |
 | `stop(context)` | 연결을 끊고 서비스 종료 |
-| `onStartCommand()` | "기기 연결 확인 중" 알림으로 foreground 시작, 상태 구독 시작 |
+| `onStartCommand()` | "기기 연결 확인 중" 알림으로 foreground 시작, 상태와 `gaveUp` 구독 시작(연결 전에 구독). `gaveUp`을 받으면 `stopSelf()` |
 | `statusText()` | 상태에 따라 알림 문구 선택: 연결 확인 중 / 연결됨 · 해제 상태 / 우산 보관 중 · 연결됨 / 도난 경보 발생 |
 
 ### 7. 그 밖에 바뀐 파일

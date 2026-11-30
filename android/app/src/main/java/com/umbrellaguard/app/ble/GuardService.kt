@@ -15,6 +15,7 @@ import com.umbrellaguard.app.R
 import com.umbrellaguard.app.UmbrellaGuardApp
 import com.umbrellaguard.app.notify.Notifications
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -31,6 +32,7 @@ import kotlinx.coroutines.launch
  * 상태 알림 문구는 BleClient 상태에 따라 바뀐다("기기 연결 확인 중" -> "연결됨" -> "우산 보관 중").
  *
  * 시작: [start] (BLUETOOTH_CONNECT 권한이 있을 때만), 중지: [stop]
+ * BleClient 가 복구 불가 오류로 재연결을 포기하면([BleClient.gaveUp]) 스스로 멈춘다.
  *
  * TODO(다음 단계):
  *  - ALARM 수신 시 경보 알림 1 회 + "해제" 액션 -> DISARM 전송 (F-5)
@@ -41,6 +43,7 @@ class GuardService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var watchJob: Job? = null
+    private var gaveUpJob: Job? = null
 
     private val client: BleClient get() = (application as UmbrellaGuardApp).bleClient
 
@@ -62,8 +65,6 @@ class GuardService : Service() {
         }
         ServiceCompat.startForeground(this, Notifications.ID_STATUS, notification, type)
 
-        intent?.getStringExtra(EXTRA_ADDRESS)?.let { client.connect(it) }
-
         if (watchJob == null) {
             watchJob = scope.launch {
                 client.state
@@ -72,6 +73,19 @@ class GuardService : Service() {
                     .collect { text -> updateStatusNotification(text) }
             }
         }
+        if (gaveUpJob == null) {
+            // 복구 불가 오류(본딩 없음, 인증 오류 등)로 BleClient 가 재연결을 포기하면 서비스도 멈춘다.
+            // 그대로 두면 "기기 연결 확인 중" 알림이 계속 떠 있다.
+            // UNDISPATCHED: 아래 connect() 보다 먼저 구독해서, 연결 직후 나는 오류(NOT_BONDED)도 놓치지 않는다.
+            gaveUpJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                client.gaveUp.collect { error ->
+                    BleLog.evt("복구 불가 오류($error) -> 서비스 중지")
+                    stopSelf()
+                }
+            }
+        }
+
+        intent?.getStringExtra(EXTRA_ADDRESS)?.let { client.connect(it) }
 
         // START_STICKY 로 재시작되면 연결이 없는데도 알림만 떠 있게 된다.
         // 재연결과 F-8(재시작 안내)을 구현하기 전까지는 재시작하지 않는다.

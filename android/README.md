@@ -27,16 +27,20 @@ app/src/main/java/com/umbrellaguard/app/
 │  ├─ Protocol.kt      메시지 파싱, 명령, 줄 재조립               [구현됨]  APP_SPEC 3, F-4
 │  ├─ QrPayload.kt     QR 형식 UG1 파싱 (PIN 가림, 지우기)        [구현됨]  APP_SPEC 4.4
 │  ├─ GuardUiState.kt  UI 상태 (화면과의 약속)                    [구현됨]  APP_SPEC 5.5
-│  ├─ BleClient.kt     스캔, 연결, Notify, 송수신, 재연결          [구현됨, 본딩/PIN 은 TODO]  APP_SPEC 5.3
+│  ├─ BleClient.kt     스캔, 연결, Notify, 송수신, 재연결          [구현됨]  APP_SPEC 5.3
+│  ├─ DevicePairer.kt  등록용 본딩, QR PIN 자동 입력              [구현됨]  APP_SPEC 5.3.1, F-1a
 │  ├─ GattQueue.kt     GATT 작업 순서 보장                        [구현됨]  APP_SPEC 5.3-3
 │  ├─ CommandTracker.kt 명령 완료 판정, 1초 재전송                 [구현됨]  APP_SPEC F-3, 3.2
 │  ├─ BleLog.kt        TX/RX/상태 로그                            [구현됨]
 │  └─ GuardService.kt  Foreground Service (연결 유지)             [구현됨, 경보/끊김 알림 TODO]  APP_SPEC 5.4
 ├─ notify/Notifications.kt  알림 채널 2개                         [채널 구현, 경보 알림 TODO]
 ├─ data/DeviceStore.kt      등록된 MAC 저장 (PIN은 저장 안 함)    [구현됨]
-├─ ui/DeviceScreen.kt       상태, 보관 시작/해제 버튼             [화면만]  F-2, F-3
-├─ ui/RegisterScreens.kt    QR 등록, 수동 등록                    [골격]    F-1, F-1b
-└─ MainActivity.kt, UmbrellaGuardApp.kt
+├─ ui/DeviceScreen.kt       상태, 보관 시작/해제 버튼             [구현됨]  F-2, F-3
+├─ ui/RegisterScreens.kt    QR 등록(카메라 권한), 수동 등록(스캔 목록) [구현됨]  F-1, F-1b
+├─ ui/QrCamera.kt           CameraX + ML Kit QR 인식                [구현됨]  APP_SPEC 5.3.1
+├─ ui/PairingScreen.kt      등록 진행(PIN 표시·복사), 실패 안내     [구현됨]  5.3.1 대체 흐름, F-1a
+├─ ui/GuardViewModel.kt     화면 ↔ BleClient/GuardService/등록 연결   [구현됨]
+└─ MainActivity.kt          화면 이동, 권한 요청, 오류 안내         [구현됨]  5.1, 5.4
 app/src/debug/               BLE 테스트 화면 (디버그 빌드 전용, "UG BLE 테스트" 아이콘)
 app/src/test/                Protocol, QrPayload, GattQueue, CommandTracker 단위 테스트
 ```

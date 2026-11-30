@@ -23,4 +23,47 @@
     <string name="action_disarm">해제</string>
     <string name="action_back">뒤로 가기</string>
     <string name="action_register">우산 등록</string>
+    <string name="action_register_other">다른 우산 등록</string>
+    <string name="action_register_again">다시 등록</string>
+    <string name="action_reconnect">다시 연결</string>
+    <string name="action_grant">권한 허용</string>
+    <string name="action_cancel">취소</string>
+    <string name="action_retry">다시 시도</string>
+    <string name="action_copy_pin">PIN 복사</string>
+    <string name="action_done">확인</string>
+    <string name="pending_command">기기 응답을 기다리는 중…</string>
+
+    <!-- 권한 -->
+    <string name="perm_bluetooth_needed">우산과 연결하려면 근처 기기(블루투스) 권한이 필요합니다.</string>
+    <string name="perm_camera_needed">QR을 찍으려면 카메라 권한이 필요합니다. 허용하지 않으려면 수동 등록을 이용하세요.</string>
+    <string name="no_device_registered">등록된 우산이 없습니다. 우산 등록을 눌러 QR을 찍어 주세요.</string>
+
+    <!-- 연결 오류 (GuardError) -->
+    <string name="error_permission">블루투스 권한이 없어 연결할 수 없습니다.</string>
+    <string name="error_bluetooth_off">블루투스를 켜 주세요. 켜지면 자동으로 다시 연결합니다.</string>
+    <string name="error_not_bonded">기기와의 페어링 정보가 없습니다. 우산을 다시 등록하세요.</string>
+    <string name="error_auth_failed">페어링 정보가 맞지 않습니다. 우산을 다시 등록하세요.</string>
+    <string name="error_service_not_found">우산 기기가 아닙니다. 라벨의 QR로 다시 등록하세요.</string>
+    <string name="error_no_response">기기가 응답하지 않아 다시 연결하는 중입니다.</string>
+    <string name="error_sensor">기기 센서 오류로 보관을 시작할 수 없습니다.</string>
+    <string name="error_app_update">기기 펌웨어가 이 앱보다 새 버전입니다. 앱을 업데이트하세요.</string>
+
+    <!-- QR 등록 (APP_SPEC 4.4) -->
+    <string name="qr_unsupported">지원하지 않는 QR입니다. 앱을 업데이트하세요.</string>
+
+    <!-- 페어링 (APP_SPEC 5.3.1, F-1a) -->
+    <string name="pair_title">우산 등록 중</string>
+    <string name="pair_searching">기기를 찾고 있습니다. 우산을 가까이 두세요.</string>
+    <string name="pair_bonding_qr">페어링 중입니다. PIN 입력 창이 뜨면 아래 PIN을 입력하세요.</string>
+    <string name="pair_bonding_manual">페어링 중입니다. PIN 입력 창에 우산 라벨의 PIN 6자리를 입력하세요.</string>
+    <string name="pair_pin_label">라벨 PIN</string>
+    <string name="pair_device_id">기기 ID: %1$s</string>
+    <string name="pair_failed_title">등록하지 못했습니다</string>
+    <string name="pair_not_found">기기를 찾지 못했습니다. 기기를 가까이 두고 전원을 확인하세요.</string>
+    <string name="pair_rejected">페어링에 실패했습니다. PIN을 확인하세요.</string>
+    <string name="pair_timeout">30초 안에 페어링되지 않았습니다. PIN을 확인하고 다시 시도하세요.</string>
+    <string name="pair_start_failed">페어링을 시작하지 못했습니다. 다시 시도하세요.</string>
+    <string name="pair_permission">블루투스 권한이 필요합니다.</string>
+    <string name="pair_bluetooth_off">블루투스를 켠 뒤 다시 시도하세요.</string>
+    <string name="pair_success">등록했습니다. 우산과 연결합니다.</string>
 </resources>

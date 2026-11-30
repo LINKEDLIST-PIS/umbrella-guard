@@ -15,7 +15,10 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
@@ -23,8 +26,11 @@ import android.os.HandlerThread
 import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
 import com.umbrellaguard.app.BuildConfig
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlin.math.min
@@ -60,6 +66,13 @@ class BleClient(context: Context) {
 
     private val _scan = MutableStateFlow(ScanState())
     val scan: StateFlow<ScanState> = _scan.asStateFlow()
+
+    /**
+     * 복구할 수 없는 오류(권한 없음, 본딩 없음, 인증 오류, HM-10 아님)로 재연결을 포기했을 때 한 번 알린다.
+     * GuardService 가 구독해서 서비스를 멈춘다. 상태(state.error)와 달리 지난 값을 다시 보내지 않는다.
+     */
+    private val _gaveUp = MutableSharedFlow<GuardError>(extraBufferCapacity = 4)
+    val gaveUp: SharedFlow<GuardError> = _gaveUp.asSharedFlow()
 
     private val assembler = LineAssembler { line -> onLine(line) }
 
@@ -97,6 +110,27 @@ class BleClient(context: Context) {
     private val opTimeoutRunnable = Runnable {
         BleLog.err("GATT 응답 없음(${gattQueue.currentName}) ${OP_TIMEOUT_MS / 1000}초 -> 연결 재시작")
         dropConnection()
+    }
+
+    /** 블루투스를 껐다 켜면 다시 연결한다 (F-7). 콜백은 BLE 전용 스레드에서 받는다. */
+    private val adapterStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val s = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+            onAdapterState(s)
+        }
+    }
+
+    init {
+        // ACTION_STATE_CHANGED 는 시스템만 보낼 수 있는 보호된 브로드캐스트라 EXPORTED 로 받아도 안전하다.
+        // (NOT_EXPORTED 는 Android 12 이하에서 블루투스 프로세스가 보내는 방송을 막을 수 있다.)
+        ContextCompat.registerReceiver(
+            appContext,
+            adapterStateReceiver,
+            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+            null,
+            handler,
+            ContextCompat.RECEIVER_EXPORTED,
+        )
     }
 
     // ---------------------------------------------------------------- 공개 함수
@@ -173,6 +207,7 @@ class BleClient(context: Context) {
     /** 앱 종료 시 정리 */
     fun release() {
         handler.post {
+            runCatching { appContext.unregisterReceiver(adapterStateReceiver) }
             stopScanInternal()
             disconnectInternal()
             thread.quitSafely()
@@ -228,13 +263,15 @@ class BleClient(context: Context) {
     // ---------------------------------------------------------------- 연결
 
     private fun openGatt(autoConnect: Boolean) {
+        // 예약된 재시도가 남아 있으면 지운다. 남겨 두면 이 연결 위에 또 connectGatt 를 해서 이전 연결이 새어 나간다.
+        handler.removeCallbacks(reconnectRunnable)
         val address = targetAddress ?: return
-        if (!hasPermissions()) {
-            fail(GuardError.PERMISSION, "권한 없음 - 연결 불가")
-            return setConnection(Connection.DISCONNECTED)
-        }
+        // 열린 연결이 남아 있으면 먼저 close(). 덮어쓰면 연결 슬롯이 남아 HM-10(폰 한 대만 연결)을 붙잡는다.
+        if (gatt != null) closeGatt()
+        if (!hasPermissions()) return giveUp(GuardError.PERMISSION, "권한 없음 - 연결 불가")
         val a = adapter?.takeIf { it.isEnabled } ?: run {
-            fail(GuardError.BLUETOOTH_OFF, "블루투스가 꺼져 있음 - 연결 불가")
+            // targetAddress 는 남겨 둔다. 블루투스가 켜지면 onAdapterState 가 다시 연결한다.
+            fail(GuardError.BLUETOOTH_OFF, "블루투스가 꺼져 있음 - 켜지면 다시 연결")
             return setConnection(Connection.DISCONNECTED)
         }
         val device = a.getRemoteDevice(address)
@@ -244,9 +281,7 @@ class BleClient(context: Context) {
             if (BuildConfig.ALLOW_UNBONDED) {
                 BleLog.evt("본딩 안 된 기기 - 디버그 빌드라 그대로 연결 (시뮬레이터 테스트용)")
             } else {
-                fail(GuardError.NOT_BONDED, "본딩 안 된 기기 - 다시 등록 필요")
-                targetAddress = null
-                return setConnection(Connection.DISCONNECTED)
+                return giveUp(GuardError.NOT_BONDED, "본딩 안 된 기기 - 다시 등록 필요")
             }
         }
 
@@ -353,8 +388,7 @@ class BleClient(context: Context) {
                 BleLog.err("FFE0/FFE1 없음 - 이전에 연결됐던 기기라 잠시 뒤 다시 연결")
                 return dropConnection()
             }
-            fail(GuardError.SERVICE_NOT_FOUND, "FFE0/FFE1 없음 - HM-10 이 아닌 기기")
-            return disconnectInternal()
+            return giveUp(GuardError.SERVICE_NOT_FOUND, "FFE0/FFE1 없음 - HM-10 이 아닌 기기")
         }
         serviceRetried = false
         characteristic = c
@@ -392,10 +426,7 @@ class BleClient(context: Context) {
                 if (_state.value.info == null) tracker.submit(Command.INFO) // APP_SPEC 3.6
                 syncPending()
             }
-            isAuthError(status) -> {
-                fail(GuardError.AUTH_FAILED, "인증 오류 status=$status - 다시 페어링 필요")
-                disconnectInternal()
-            }
+            isAuthError(status) -> giveUp(GuardError.AUTH_FAILED, "인증 오류 status=$status - 다시 페어링 필요")
             else -> {
                 BleLog.err("Notify 켜기 실패 status=$status")
                 dropConnection()
@@ -438,8 +469,7 @@ class BleClient(context: Context) {
         completeOp()
         if (status == BluetoothGatt.GATT_SUCCESS) return
         if (isAuthError(status)) {
-            fail(GuardError.AUTH_FAILED, "쓰기 인증 오류 status=$status - 다시 페어링 필요")
-            disconnectInternal()
+            giveUp(GuardError.AUTH_FAILED, "쓰기 인증 오류 status=$status - 다시 페어링 필요")
         } else {
             BleLog.err("쓰기 실패 status=$status")
         }
@@ -534,6 +564,37 @@ class BleClient(context: Context) {
         closeGatt()
         setConnection(Connection.DISCONNECTED)
         if (targetAddress != null) scheduleReconnect(wasReady = false)
+    }
+
+    /** 복구 불가 오류: 오류를 표시하고, 연결을 끊고, 재연결을 멈춘 뒤 [gaveUp] 으로 알린다. */
+    private fun giveUp(error: GuardError, message: String) {
+        fail(error, message)
+        disconnectInternal()
+        _gaveUp.tryEmit(error)
+    }
+
+    /** 블루투스 켜짐/꺼짐 (BLE 전용 스레드) */
+    private fun onAdapterState(s: Int) {
+        when (s) {
+            BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
+                // 꺼지면 스캐너와 GATT 가 모두 무효가 된다. 연결 대상(targetAddress)은 남겨 둔다.
+                stopScanInternal()
+                if (targetAddress == null && gatt == null) return
+                handler.removeCallbacks(reconnectRunnable)
+                if (gatt != null) closeGatt()
+                setConnection(Connection.DISCONNECTED)
+                if (_state.value.error != GuardError.BLUETOOTH_OFF) {
+                    fail(GuardError.BLUETOOTH_OFF, "블루투스 꺼짐 - 켜지면 다시 연결")
+                }
+            }
+            BluetoothAdapter.STATE_ON -> {
+                if (targetAddress == null || gatt != null) return
+                BleLog.evt("블루투스 켜짐 -> 다시 연결")
+                if (_state.value.error == GuardError.BLUETOOTH_OFF) _state.update { it.copy(error = null) }
+                retryCount = 0
+                openGatt(autoConnect = false)
+            }
+        }
     }
 
     /** 사용자 요청 또는 복구 불가 오류: 연결을 끊고 재연결하지 않는다. */
