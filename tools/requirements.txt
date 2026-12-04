@@ -5,6 +5,9 @@
 numpy>=1.24
 matplotlib>=3.7
 
-# make_qr.py (QR 라벨 생성)
+# make_qr.py (QR 라벨 생성), print_label.py (Marklife X2 인쇄)
 qrcode>=7.4
 pillow>=10.1
+pyserial>=3.5
+# print_label.py --via ble 를 쓸 때만
+bleak>=0.22

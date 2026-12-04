@@ -109,10 +109,29 @@ PIN은 기기마다 다르고, **QR 라벨 실물로만 관리**합니다. 코�
    - `l`: 이미 설정된 모듈의 라벨 정보만 다시 출력합니다.
 3. 마지막에 출력되는 `QR: UG1:…` 줄의 값으로 라벨을 만듭니다. 입력 내용은 화면에 표시되지 않습니다.
    ```bash
-   pip install -r tools/requirements.txt   # 처음 한 번
-   python tools/make_qr.py                 # QR 문자열 붙여넣기 → labels/UMBRELLA-<ID>.png
+   pip install -r tools/requirements.txt          # 처음 한 번
+   python tools/make_qr.py --print --no-save      # 파일을 남기지 않고 X2로 바로 인쇄 (권장)
+   python tools/make_qr.py                        # PNG만 저장 → labels/UMBRELLA-<ID>.png
    ```
-4. 라벨을 인쇄해 설명서, 포장, 손잡이 안쪽처럼 주인만 보는 곳에 둡니다. `labels/`는 저장소에 올라가지 않으며, 인쇄 후 파일은 지워도 됩니다.
+4. 라벨을 설명서, 포장, 손잡이 안쪽처럼 주인만 보는 곳에 둡니다. `labels/`는 저장소에 올라가지 않으며, 인쇄 후 파일은 지워도 됩니다.
+
+#### 라벨 프린터 (Marklife X2, 40×30 mm 간격 라벨)
+
+라벨은 40×30 mm, 203 dpi(320×240 도트)로 만듭니다. 왼쪽에 QR, 오른쪽에 기기 ID와 PIN이 들어가고, 모든 내용은 가장자리에서 2 mm 안쪽에 배치합니다.
+
+1. Windows 설정에서 **블루투스 장치 추가**로 `X2-xxxx`를 페어링합니다. "표준 Bluetooth에서 직렬 링크(COMn)" 포트가 생기는데, 장치 ID에 프린터 주소가 들어 있는 쪽을 씁니다(이 PC에서는 `COM6`). 다른 번호면 `--port`로 지정하세요.
+2. 인쇄하기 전에 **폰의 Marklife 앱을 종료**하세요. 프린터는 한 번에 한 기기만 연결됩니다.
+3. 확인과 시험 인쇄는 `tools/print_label.py`로 합니다.
+   ```bash
+   python tools/print_label.py --status              # 상태, 배터리, 펌웨어 (인쇄 안 함)
+   python tools/print_label.py --calibrate           # 위치 확인용 눈금 라벨 1장
+   python tools/print_label.py 그림.png              # 이미지 1장 (320×240 권장)
+   ```
+
+> **X2 프로토콜 메모 (2026-12-05, 펌웨어 V1.5.2):**
+> - X2는 Marklife P12/P15와 같은 `10 FF …` 조회 명령에 응답합니다. 하지만 인쇄 명령은 **공식 앱의 X2 전용 순서**를 써야 합니다: `1F 80 02 20` → `1F 70 02 08` → `1F C0 01 00` → `1F 11 51` → `1D 76 30 …`(이미지) → `1F 12 20 00` → `1F C0 01 01` → `1F 11 50`.
+> - 통로는 클래식 블루투스(SPP)입니다. BLE(`FF02`)와 다른 프린터용 L11 순서로는 데이터를 받기만 하고 인쇄하지 않습니다.
+> - 인쇄가 끝나면 프린터가 `AA`를 보냅니다. 위치는 오른쪽 아래로 약 0.25 mm 밀려서 `-2, -2` 도트로 보정합니다(`--offset-x/-y`로 바꿀 수 있음).
 5. `main`을 다시 업로드합니다. 이전에 이 모듈과 연결했던 폰은 블루투스 설정에서 기기를 삭제한 뒤 다시 등록합니다.
 
 ```bash
