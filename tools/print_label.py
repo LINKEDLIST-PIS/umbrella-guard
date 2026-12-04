@@ -74,7 +74,7 @@ def x2_location(a: int, b: int) -> bytes:             # 1F 12 aa bb (간격 라�
 # X2 + 40x30 mm 간격 라벨 기본값 (2026-12-05 눈금 라벨로 확인)
 X2_LABEL_W = 320          # 40 mm x 8 도트 (앱도 라벨 폭 기준으로 이미지를 만든다)
 X2_OFFSET_X = -2          # 인쇄가 오른쪽으로 약 0.25 mm 밀려서 왼쪽으로 2 도트 보정
-X2_OFFSET_Y = -2          # 아래로 약 0.25 mm 밀려서 위로 2 도트 보정
+X2_OFFSET_Y = 0           # 세로는 보정 없음이 가장 잘 맞음 (웹 앱 눈금 라벨로 재확인)
 X2_DENSITY = 8            # 앱 기본 농도
 
 
@@ -326,7 +326,7 @@ def main() -> int:
     ap.add_argument("--offset-x", type=int, default=None,
                     help="가로 보정 도트 (+ 오른쪽, - 왼쪽, 1 도트 = 0.125 mm. 기본: x2 = -2, l11 = 0)")
     ap.add_argument("--offset-y", type=int, default=None,
-                    help="세로 보정 도트 (+ 아래, - 위. 기본: x2 = -2, l11 = 0)")
+                    help="세로 보정 도트 (+ 아래, - 위. 기본: x2 = 0, l11 = 0)")
     ap.add_argument("--label-h-mm", type=float, default=30, help="라벨 세로 mm (눈금 라벨용, 기본 %(default)s)")
     ap.add_argument("--thickness", type=int, default=2, help="농도 (기본 %(default)s)")
     ap.add_argument("--continuous", action="store_true", help="연속 용지 (간격 이동 대신 100 dot 이송)")
