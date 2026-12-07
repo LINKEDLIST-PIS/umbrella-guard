@@ -2,16 +2,14 @@
 <!-- 디버그 빌드에만 합쳐지는 매니페스트. 배포용(release) 앱에는 들어가지 않는다. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
-        <!-- 폰 홈 화면에 "UG BLE 테스트" 아이콘이 따로 생긴다 -->
+        <!--
+            BLE 테스트 화면. 홈 화면 아이콘은 두지 않는다(같은 앱이라 아이콘을 지우면 앱 전체가 지워짐).
+            실행: adb shell am start -n com.umbrellaguard.app/.debug.BleTestActivity
+        -->
         <activity
             android:name=".debug.BleTestActivity"
             android:exported="true"
             android:label="UG BLE 테스트"
-            android:taskAffinity="com.umbrellaguard.app.bletest">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:taskAffinity="com.umbrellaguard.app.bletest" />
     </application>
 </manifest>

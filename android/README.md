@@ -41,7 +41,7 @@ app/src/main/java/com/umbrellaguard/app/
 ├─ ui/PairingScreen.kt      등록 진행(PIN 표시·복사), 실패 안내     [구현됨]  5.3.1 대체 흐름, F-1a
 ├─ ui/GuardViewModel.kt     화면 ↔ BleClient/GuardService/등록 연결   [구현됨]
 └─ MainActivity.kt          화면 이동, 권한 요청, 오류 안내         [구현됨]  5.1, 5.4
-app/src/debug/               BLE 테스트 화면 (디버그 빌드 전용, "UG BLE 테스트" 아이콘)
+app/src/debug/               BLE 테스트 화면 (디버그 빌드 전용, adb로 실행)
 app/src/test/                Protocol, QrPayload, GattQueue, CommandTracker 단위 테스트
 ```
 

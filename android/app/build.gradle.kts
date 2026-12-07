@@ -21,7 +21,7 @@ android {
 
     buildTypes {
         debug {
-            // 디버그 빌드만: 패드 시뮬레이터나 nRF Connect 는 HM-10 처럼 PIN 본딩을 재현할 수 없다.
+            // 디버그 빌드만: nRF Connect 같은 테스트 기기는 HM-10 처럼 PIN 본딩을 재현할 수 없다.
             buildConfigField("boolean", "ALLOW_UNBONDED", "true")
         }
         release {

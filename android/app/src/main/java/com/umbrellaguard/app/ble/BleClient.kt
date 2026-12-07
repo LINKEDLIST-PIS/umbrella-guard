@@ -279,7 +279,7 @@ class BleClient(context: Context) {
         // APP_SPEC 5.3.1-2: 연결 전에 본딩 여부를 확인한다.
         if (device.bondState != BluetoothDevice.BOND_BONDED) {
             if (BuildConfig.ALLOW_UNBONDED) {
-                BleLog.evt("본딩 안 된 기기 - 디버그 빌드라 그대로 연결 (시뮬레이터 테스트용)")
+                BleLog.evt("본딩 안 된 기기 - 디버그 빌드라 그대로 연결 (테스트 기기용)")
             } else {
                 return giveUp(GuardError.NOT_BONDED, "본딩 안 된 기기 - 다시 등록 필요")
             }

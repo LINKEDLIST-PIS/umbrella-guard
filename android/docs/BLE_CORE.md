@@ -19,7 +19,7 @@
 | 본딩 확인 (디버그 빌드는 건너뜀), 인증 오류 감지 | ✅ | 5.3.1-2, 5.3.1-3 |
 | Foreground Service가 연결 유지, 상태 알림 문구 갱신 | ✅ | 5.4, F-7 |
 | TX/RX/상태 로그 (Logcat + 화면) | ✅ | R-2 기반 |
-| 디버그 전용 테스트 화면 (`UG BLE 테스트` 아이콘) | ✅ | - |
+| 디버그 전용 테스트 화면 (adb로 실행) | ✅ | - |
 | 본딩/PIN 자동 입력, QR 등록, 수동 등록 (`DevicePairer`, `ui/`) | ✅ | F-1, F-1a, F-1b, 5.3.1 |
 | 경보 알림, 끊김 10초 경고, 재시작 안내 | ⏳ 다음 단계 | F-5, F-6, F-8 |
 
@@ -41,7 +41,7 @@ flowchart TD
         P --> ST["GuardUiState 갱신"]
     end
 
-    GATT <-. "BLE (20바이트 패킷)" .-> DEV["우산 기기 HM-10<br/>또는 패드 시뮬레이터"]
+    GATT <-. "BLE (20바이트 패킷)" .-> DEV["우산 기기 HM-10<br/>또는 nRF Connect"]
     ST -- "StateFlow" --> UI
     ST -- "StateFlow" --> SVC
     BC -. "모든 사건" .-> LOG["BleLog → Logcat / 테스트 화면"]
@@ -210,7 +210,7 @@ Logcat 태그는 `BleClient`입니다. **PIN은 절대 기록하지 않습니다
 | `main/.../ble/Protocol.kt` | `LineAssembler.reset()` 추가: 끊길 때 받다 만 줄을 버림 |
 | `main/.../UmbrellaGuardApp.kt` | `bleClient` 하나를 앱 전체에서 공유 |
 | `main/res/values/strings.xml` | 상태 알림 문구 3개 추가 |
-| `app/build.gradle.kts` | `BuildConfig.ALLOW_UNBONDED`: 디버그 `true`(시뮬레이터용), 배포 `false` |
+| `app/build.gradle.kts` | `BuildConfig.ALLOW_UNBONDED`: 디버그 `true`(본딩 없는 테스트 기기용), 배포 `false` |
 | `debug/AndroidManifest.xml` | 디버그 빌드에만 테스트 화면 등록 |
 | `debug/.../debug/BleTestActivity.kt` | 테스트 화면: 권한 요청, 스캔, 기기 선택, 명령 버튼, 색깔별 로그 |
 
@@ -232,9 +232,9 @@ $env:JAVA_HOME = "C:\Program Files\Java\jdk-21"
 ## 직접 해 보기
 
 1. Android Studio에서 ▶ Run (또는 `.\gradlew.bat installDebug`)
-2. 폰 홈 화면에서 **`UG BLE 테스트`** 아이콘을 실행하고 권한을 허용합니다.
+2. `adb shell am start -n com.umbrellaguard.app/.debug.BleTestActivity` 로 테스트 화면을 열고 권한을 허용합니다.
 3. **스캔 (10초)** 를 누릅니다. 기기가 없으면 `스캔 종료: 0대 발견`이 나오면 정상입니다.
-4. 패드에서 시뮬레이터(또는 nRF Connect)를 켜면 목록에 나타납니다. 누르면 연결되고, 명령 버튼으로 송수신을 확인합니다.
+4. 다른 폰이나 패드의 nRF Connect로 FFE0 서비스를 광고하면 목록에 나타납니다. 누르면 연결되고, 명령 버튼으로 송수신을 확인합니다.
 5. Logcat 필터: `package:mine tag:BleClient`
 
 로그 색: <span style="color:#1565C0">TX 파랑</span> · <span style="color:#2E7D32">RX 초록</span> · <span style="color:#C62828">ERR 빨강</span> · EVT 기본색
@@ -242,5 +242,4 @@ $env:JAVA_HOME = "C:\Program Files\Java\jdk-21"
 ## 알려진 한계
 
 - **디버그 빌드는 본딩을 확인하지 않습니다.** 실제 기기에 디버그 빌드로 연결하면 PIN 없이 연결을 시도하고, 쓰기에서 인증 오류(`AUTH_FAILED`)가 날 수 있습니다. 페어링 흐름은 다음 단계(F-1)에서 구현합니다.
-- 패드 시뮬레이터는 MAC 주소가 주기적으로 바뀝니다. 그래서 오래 끊겼다가 autoConnect로 재연결하는 시험은 실제 기기에서 해야 정확합니다.
 - 서비스는 `START_NOT_STICKY`입니다. 시스템이 앱을 종료하면 다시 시작하지 않습니다(F-8 구현 뒤 결정).
