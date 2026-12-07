@@ -9,6 +9,8 @@
     <string name="status_connected">기기 연결됨 · 보호 꺼짐</string>
     <string name="status_guarding">우산 보호 중 · 연결됨</string>
     <string name="status_alarm">도난 경보 발생</string>
+    <string name="alarm_title">우산이 움직였어요!</string>
+    <string name="alarm_text">보호 중인 우산에서 움직임이 감지됐습니다. 확인하세요.</string>
 
     <!-- 상태 표시 (APP_SPEC F-2) -->
     <string name="state_disarmed">보호 꺼짐</string>

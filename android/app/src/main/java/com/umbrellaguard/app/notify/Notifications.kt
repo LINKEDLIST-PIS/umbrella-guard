@@ -3,6 +3,7 @@ package com.umbrellaguard.app.notify
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import androidx.core.app.NotificationCompat
 import com.umbrellaguard.app.R
@@ -35,14 +36,36 @@ object Notifications {
         )
     }
 
-    /** Foreground Service 상태 알림 (예: "우산 보관 중") */
+    /** Foreground Service 상태 알림 (예: "우산 보호 중") */
     fun status(context: Context, text: String): Notification =
         NotificationCompat.Builder(context, CH_STATUS)
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .setSmallIcon(R.drawable.ic_umbrella)
             .setContentTitle(context.getString(R.string.app_name))
             .setContentText(text)
             .setOngoing(true)
             .build()
 
-    // TODO(F-5, F-6): 경보 알림(해제 액션 포함), 연결 끊김 알림, 재시작 안내 알림(F-8)
+    /**
+     * 경보 알림 (APP_SPEC F-5). 높은 우선순위, 소리·진동, 잠금 화면 표시.
+     * 누르면 앱을 열고, "해제" 버튼은 [disarm] 으로 DISARM 을 보낸다.
+     */
+    fun alarm(context: Context, open: PendingIntent, disarm: PendingIntent): Notification =
+        NotificationCompat.Builder(context, CH_ALARM)
+            .setSmallIcon(R.drawable.ic_umbrella)
+            .setColor(ALARM_COLOR)
+            .setContentTitle(context.getString(R.string.alarm_title))
+            .setContentText(context.getString(R.string.alarm_text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .addAction(0, context.getString(R.string.action_disarm), disarm)
+            .build()
+
+    private const val ALARM_COLOR = 0xFFD9463E.toInt()
+
+    // TODO(F-6, F-8): 연결 끊김 알림, 재시작 안내 알림
 }

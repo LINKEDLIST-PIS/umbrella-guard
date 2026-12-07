@@ -23,6 +23,8 @@
         android:maxSdkVersion="30" />
     <!-- 알림 (Android 13+) / 백그라운드 연결 유지 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 경보 진동 (해제할 때까지 반복) -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <!-- QR 등록 -->

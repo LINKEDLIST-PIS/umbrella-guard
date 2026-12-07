@@ -13,6 +13,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.umbrellaguard.app.R
 import com.umbrellaguard.app.UmbrellaGuardApp
+import com.umbrellaguard.app.notify.AlarmVibrator
 import com.umbrellaguard.app.notify.Notifications
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -20,8 +21,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import android.app.PendingIntent
+import androidx.core.app.NotificationManagerCompat
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 
 /**
@@ -34,8 +41,9 @@ import kotlinx.coroutines.launch
  * 시작: [start] (BLUETOOTH_CONNECT 권한이 있을 때만), 중지: [stop]
  * BleClient 가 복구 불가 오류로 재연결을 포기하면([BleClient.gaveUp]) 스스로 멈춘다.
  *
+ * 경보 알림(F-5): 앱이 백그라운드일 때 경보가 나면 알림 1 회 + "해제" 액션 -> DISARM 전송 ([watchAlarm])
+ *
  * TODO(다음 단계):
- *  - ALARM 수신 시 경보 알림 1 회 + "해제" 액션 -> DISARM 전송 (F-5)
  *  - 끊김 10 초 경고(F-6), 재시작 안내(F-8) 구현 뒤 START_STICKY 로 바꿀지 결정
  *  - DISARMED 가 되면 stopSelf() 할지 결정 (APP_SPEC 5.4)
  */
@@ -44,12 +52,23 @@ class GuardService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var watchJob: Job? = null
     private var gaveUpJob: Job? = null
+    private var alarmJob: Job? = null
+    private val vibrator by lazy { AlarmVibrator(this) }
 
     private val client: BleClient get() = (application as UmbrellaGuardApp).bleClient
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // 경보 알림의 "해제" 버튼 (F-5). 알림은 기기가 STATE:DISARMED 를 보내면 닫는다.
+        if (intent?.action == ACTION_DISARM) {
+            BleLog.evt("경보 알림에서 해제 요청")
+            vibrator.stop()
+            client.send(Command.DISARM)
+            if (watchJob == null) stopSelf(startId)
+            return START_NOT_STICKY
+        }
+
         if (!hasConnectPermission(this)) {
             BleLog.err("BLUETOOTH_CONNECT 권한 없음 - 서비스를 시작하지 않음")
             stopSelf(startId)
@@ -73,6 +92,7 @@ class GuardService : Service() {
                     .collect { text -> updateStatusNotification(text) }
             }
         }
+        if (alarmJob == null) alarmJob = scope.launch { watchAlarm() }
         if (gaveUpJob == null) {
             // 복구 불가 오류(본딩 없음, 인증 오류 등)로 BleClient 가 재연결을 포기하면 서비스도 멈춘다.
             // 그대로 두면 "기기 연결 확인 중" 알림이 계속 떠 있다.
@@ -93,6 +113,7 @@ class GuardService : Service() {
     }
 
     override fun onDestroy() {
+        vibrator.stop()
         scope.cancel()
         super.onDestroy()
     }
@@ -104,6 +125,63 @@ class GuardService : Service() {
         else -> getString(R.string.status_connected)
     }
 
+    /**
+     * 경보 알림 (F-5): 앱이 백그라운드일 때 경보가 나면 한 번만 띄운다.
+     * - 경보 중에 앱을 백그라운드로 보내도 그때 한 번 띄운다.
+     * - 기기가 경보가 아닌 상태(해제, 보호 중)를 알려 오면 닫는다.
+     * - 연결이 끊겨 상태를 모르면(우산을 들고 멀어진 경우 등) 알림을 그대로 둔다.
+     */
+    private suspend fun watchAlarm() {
+        val app = application as UmbrellaGuardApp
+        var notified = false
+        val alarm = client.state
+            .mapNotNull { s ->
+                when {
+                    s.mode == Mode.ALARM -> true
+                    s.connection == Connection.CONNECTED && s.mode != null -> false
+                    else -> null
+                }
+            }
+            .distinctUntilChanged()
+        combine(alarm, app.foreground) { a, fg -> a to fg }.collectLatest { (inAlarm, foreground) ->
+            if (!inAlarm) {
+                notified = false
+                vibrator.stop()
+                notifications().cancel(Notifications.ID_ALARM)
+                return@collectLatest
+            }
+            // 진동은 앱이 화면에 있든 없든 해제할 때까지 계속
+            vibrator.start()
+            if (!foreground && !notified) {
+                // 화면 회전처럼 잠깐 Activity 가 멈추는 경우는 무시한다
+                delay(BACKGROUND_SETTLE_MILLIS)
+                showAlarmNotification()
+                notified = true
+            }
+        }
+    }
+
+    private fun showAlarmNotification() {
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
+            BleLog.err("알림 권한이 없어 경보 알림을 띄우지 못함")
+            return
+        }
+        val open = PendingIntent.getActivity(
+            this, 0,
+            packageManager.getLaunchIntentForPackage(packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val disarm = PendingIntent.getService(
+            this, 1,
+            Intent(this, GuardService::class.java).setAction(ACTION_DISARM),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        notifications().notify(Notifications.ID_ALARM, Notifications.alarm(this, open, disarm))
+        BleLog.evt("경보 알림 표시")
+    }
+
+    private fun notifications() = getSystemService(NotificationManager::class.java)
+
     private fun updateStatusNotification(text: String) {
         getSystemService(NotificationManager::class.java)
             .notify(Notifications.ID_STATUS, Notifications.status(this, text))
@@ -111,6 +189,8 @@ class GuardService : Service() {
 
     companion object {
         private const val EXTRA_ADDRESS = "address"
+        private const val ACTION_DISARM = "com.umbrellaguard.app.action.DISARM"
+        private const val BACKGROUND_SETTLE_MILLIS = 700L
 
         /** 서비스를 시작하고 [address] 기기에 연결한다. 권한이 없으면 시작하지 않고 false. */
         fun start(context: Context, address: String): Boolean {
