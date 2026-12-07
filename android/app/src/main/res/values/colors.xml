@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- BS13 전용색상: 메인 블루 -->
+    <color name="ug_blue">#FF0098D8</color>
+</resources>

@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +37,34 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.Surface
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import com.umbrellaguard.app.R
 import com.umbrellaguard.app.ble.QrParseResult
 import com.umbrellaguard.app.ble.QrPayload
@@ -139,7 +166,10 @@ data class RegistrationDevice(
     val labelId: String get() = address.replace(":", "").takeLast(6).uppercase()
 }
 
-/** 카메라 미리보기와 수동 등록 콜백을 나중에 주입할 수 있는 순수 UI. */
+/**
+ * QR 등록 화면 UI. 카메라 미리보기와 수동 등록 콜백은 밖에서 넣는다.
+ * 단계 표시 → 안내 문구 → 카메라 창(모서리 틀 + 스캔 선) → 안내 카드 → 수동 등록.
+ */
 @Composable
 fun QrRegistrationContent(
     modifier: Modifier = Modifier,
@@ -149,57 +179,120 @@ fun QrRegistrationContent(
     onBack: (() -> Unit)? = null,
 ) {
     Column(
-        modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier.fillMaxSize()
+            .background(UgColors.BlueMist)
+            .padding(horizontal = 24.dp),
     ) {
-        RegistrationHeader(onBack)
-        Text("QR 코드로 등록", style = MaterialTheme.typography.titleLarge)
-        Text("우산의 QR 코드를 화면 안에 맞춰 주세요.",
-            style = MaterialTheme.typography.bodyMedium)
-
-        OutlinedCard(
-            modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-            border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
-            colors = CardDefaults.outlinedCardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-            ),
-        ) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (cameraContent != null) {
-                    cameraContent()
-                } else {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text("QR 촬영 영역", style = MaterialTheme.typography.titleMedium)
-                        Text("카메라 기능 연동 전", style = MaterialTheme.typography.bodySmall)
-                    }
+        // ---- 상단: 뒤로 + 제목
+        Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) {
+                IconButton(onClick = onBack, modifier = Modifier.offset(x = (-12).dp)) {
+                    Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.action_back), tint = UgColors.Charcoal)
                 }
             }
+            Text(stringResource(R.string.qr_title), color = UgColors.Charcoal, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.offset(x = if (onBack != null) (-8).dp else 0.dp))
         }
+
+        // ---- 단계 표시
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StepChip(1, stringResource(R.string.qr_step_scan), active = true)
+            StepChip(2, stringResource(R.string.qr_step_pair), active = false)
+            StepChip(3, stringResource(R.string.qr_step_done), active = false)
+        }
+
+        Spacer(Modifier.height(22.dp))
+        Headline(stringResource(R.string.qr_headline), UgColors.Blue, Modifier.align(Alignment.CenterHorizontally))
+        Text(stringResource(R.string.qr_sub), color = UgColors.TextGray, fontSize = 14.sp,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 10.dp))
+        Spacer(Modifier.height(20.dp))
+
+        // ---- 카메라 창
+        Box(
+            Modifier.fillMaxWidth(0.86f).aspectRatio(1f).align(Alignment.CenterHorizontally)
+                .shadow(14.dp, RoundedCornerShape(32.dp), spotColor = UgColors.Blue)
+                .clip(RoundedCornerShape(32.dp)).background(UgColors.Charcoal),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (cameraContent != null) {
+                cameraContent()
+            } else {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    QrGlyph(Color.White.copy(alpha = 0.5f), Modifier.size(64.dp))
+                    Spacer(Modifier.height(12.dp))
+                    Text(stringResource(R.string.qr_camera_off), color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp)
+                }
+            }
+            ScanOverlay(Modifier.matchParentSize())
+        }
+
         if (message != null) {
-            Text(message, color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodyMedium)
-        }
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("등록 안내", style = MaterialTheme.typography.titleMedium)
-                Text("1. 우산의 QR 코드를 찾습니다.")
-                Text("2. 카메라로 코드를 인식합니다.")
-                Text("3. 기기 등록 안내에 따라 진행합니다.")
+            Surface(shape = RoundedCornerShape(14.dp), color = UgColors.AlarmSoft, modifier = Modifier.fillMaxWidth().padding(top = 14.dp)) {
+                Text(message, color = UgColors.Charcoal, fontSize = 13.sp, modifier = Modifier.padding(14.dp))
             }
         }
-        OutlinedButton(
-            onClick = { onManualRegister?.invoke() },
-            enabled = onManualRegister != null,
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("수동 등록") }
-        if (onManualRegister == null) {
-            Text("수동 등록 화면 이동 기능은 연동 예정입니다.",
-                style = MaterialTheme.typography.bodySmall)
+
+        Spacer(Modifier.height(18.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            InfoCard(stringResource(R.string.qr_where_label), stringResource(R.string.qr_where_value), UgColors.Blue, Modifier.weight(1f)) {
+                QrGlyph(it, Modifier.size(22.dp))
+            }
+            InfoCard(stringResource(R.string.qr_pin_label), stringResource(R.string.qr_pin_value), UgColors.Gold, Modifier.weight(1f)) {
+                Icon(Icons.Filled.Lock, null, tint = it, modifier = Modifier.size(22.dp))
+            }
         }
+
+        Spacer(Modifier.weight(1f))
+        if (onManualRegister != null) {
+            Box(
+                Modifier.fillMaxWidth().padding(bottom = 22.dp).height(56.dp)
+                    .clip(RoundedCornerShape(50)).background(Color.White)
+                    .border(1.5.dp, UgColors.Blue.copy(alpha = 0.5f), RoundedCornerShape(50))
+                    .clickable(onClick = onManualRegister),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(stringResource(R.string.qr_manual), color = UgColors.Blue, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StepChip(no: Int, label: String, active: Boolean) {
+    Row(
+        Modifier.clip(RoundedCornerShape(50))
+            .background(if (active) UgColors.Blue else Color.White)
+            .border(1.dp, if (active) UgColors.Blue else UgColors.GrayLight, RoundedCornerShape(50))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("$no", color = if (active) Color.White else UgColors.Gray, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+        Spacer(Modifier.width(6.dp))
+        Text(label, color = if (active) Color.White else UgColors.TextGray, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** 카메라 위 모서리 틀과 위아래로 움직이는 스캔 선 */
+@Composable
+private fun ScanOverlay(modifier: Modifier) {
+    val t = rememberInfiniteTransition(label = "scan")
+    val p by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Reverse), label = "line")
+    Canvas(modifier) {
+        val inset = size.minDimension * 0.16f
+        val l = inset
+        val tp = inset
+        val r = size.width - inset
+        val b = size.height - inset
+        val len = size.minDimension * 0.13f
+        val st = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round)
+        val c = Color.White
+        fun corner(x: Float, y: Float, dx: Float, dy: Float) {
+            drawLine(c, Offset(x, y), Offset(x + dx * len, y), st.width, StrokeCap.Round)
+            drawLine(c, Offset(x, y), Offset(x, y + dy * len), st.width, StrokeCap.Round)
+        }
+        corner(l, tp, 1f, 1f); corner(r, tp, -1f, 1f); corner(l, b, 1f, -1f); corner(r, b, -1f, -1f)
+        val y = tp + (b - tp) * p
+        drawLine(UgColors.BlueLight, Offset(l + 8.dp.toPx(), y), Offset(r - 8.dp.toPx(), y), 3.dp.toPx(), StrokeCap.Round)
     }
 }
 
@@ -270,7 +363,7 @@ fun ScanRegistrationContent(
 @Preview(showBackground = true)
 @Composable
 private fun QrRegistrationPreview() {
-    MaterialTheme { QrRegistrationContent(onManualRegister = {}) }
+    UmbrellaTheme { QrRegistrationContent(onManualRegister = {}, onBack = {}) }
 }
 
 @Preview(showBackground = true)

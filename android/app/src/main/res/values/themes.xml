@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 앱이 뜨는 순간부터 메인 컬러를 보여 준다 (흰 화면 깜박임 방지) -->
+    <style name="Theme.UmbrellaGuard.Launch" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/ug_blue</item>
+    </style>
+</resources>

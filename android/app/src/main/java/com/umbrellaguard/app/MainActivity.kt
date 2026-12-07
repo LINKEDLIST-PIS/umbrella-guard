@@ -10,14 +10,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.SystemBarStyle
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -35,7 +31,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.umbrellaguard.app.ble.BleClient
 import com.umbrellaguard.app.ble.Connection
@@ -49,23 +44,47 @@ import com.umbrellaguard.app.ui.QrScanScreen
 import com.umbrellaguard.app.ui.RegisterState
 import com.umbrellaguard.app.ui.RegistrationDevice
 import com.umbrellaguard.app.ui.ScanScreen
+import com.umbrellaguard.app.ui.UmbrellaTheme
+import com.umbrellaguard.app.ui.SplashScreen
+import com.umbrellaguard.app.ui.UgColors
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: GuardViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        // 화면이 밝은 색이라 폰이 다크 모드여도 상태바 아이콘을 어둡게 둔다
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+        )
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
-                Surface(Modifier.fillMaxSize()) {
-                    GuardScreens(viewModel, Modifier.safeDrawingPadding())
+            UmbrellaTheme {
+                // 시작 화면: 메인 컬러 + 로고를 1초 미만으로 띄운 뒤 본 화면 (권한 요청도 그 뒤에)
+                var splash by rememberSaveable { mutableStateOf(true) }
+                LaunchedEffect(Unit) {
+                    delay(SPLASH_MILLIS)
+                    splash = false
+                }
+                Crossfade(targetState = splash, animationSpec = tween(250), label = "splash") { showSplash ->
+                    if (showSplash) {
+                        SplashScreen()
+                    } else {
+                        Surface(Modifier.fillMaxSize(), color = UgColors.BlueMist) {
+                            GuardScreens(viewModel, Modifier.safeDrawingPadding())
+                        }
+                    }
                 }
             }
         }
     }
 }
+
+private const val SPLASH_MILLIS = 800L
 
 private enum class Screen { DEVICE, QR, SCAN }
 
@@ -175,8 +194,7 @@ private fun GuardScreens(vm: GuardViewModel, modifier: Modifier = Modifier) {
         )
         screen == Screen.DEVICE -> DeviceHome(
             state = state,
-            registered = saved.address != null,
-            showNoDevice = saved.loaded && saved.address == null,
+            address = saved.address,
             bleGranted = bleGranted,
             onRequestBle = requestBle,
             onRegister = { screen = Screen.QR },
@@ -203,12 +221,11 @@ private fun GuardScreens(vm: GuardViewModel, modifier: Modifier = Modifier) {
     }
 }
 
-/** 기기 화면: 권한/등록/오류 안내 + DeviceScreen (상태, 보관 시작/해제) */
+/** 기기 화면: 권한/등록/오류 판단을 DeviceScreen(우산 카드 + 원형 보호/해제 버튼)에 넘긴다. */
 @Composable
 private fun DeviceHome(
     state: GuardUiState,
-    registered: Boolean,
-    showNoDevice: Boolean,
+    address: String?,
     bleGranted: Boolean,
     onRequestBle: () -> Unit,
     onRegister: () -> Unit,
@@ -217,59 +234,30 @@ private fun DeviceHome(
     onDisarm: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.fillMaxSize()) {
-        Column(
-            Modifier.padding(start = 24.dp, end = 24.dp, top = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (!bleGranted) {
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.perm_bluetooth_needed))
-                        Button(onClick = onRequestBle) { Text(stringResource(R.string.action_grant)) }
-                    }
-                }
-            }
-            if (showNoDevice) {
-                Text(stringResource(R.string.no_device_registered), style = MaterialTheme.typography.bodyMedium)
-            }
-
-            val error = state.error
-            val errorText = errorText(error) ?: state.info?.takeIf { it.needsAppUpdate }
-                ?.let { stringResource(R.string.error_app_update) }
-            if (errorText != null) {
-                Text(errorText, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-            }
-            if (state.pendingCommand != null) {
-                Text(stringResource(R.string.pending_command), style = MaterialTheme.typography.bodyMedium)
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onRegister) {
-                    Text(
-                        stringResource(
-                            when {
-                                error in NEEDS_REGISTER -> R.string.action_register_again
-                                registered -> R.string.action_register_other
-                                else -> R.string.action_register
-                            },
-                        ),
-                    )
-                }
-                if (registered && bleGranted && state.connection == Connection.DISCONNECTED &&
-                    error !in NEEDS_REGISTER
-                ) {
-                    OutlinedButton(onClick = onReconnect) { Text(stringResource(R.string.action_reconnect)) }
-                }
-            }
-        }
-        DeviceScreen(
-            state = state,
-            onArm = onArm,
-            onDisarm = onDisarm,
-            modifier = Modifier.weight(1f),
-        )
-    }
+    val error = state.error
+    val needsRegister = error in NEEDS_REGISTER
+    DeviceScreen(
+        state = state,
+        deviceAddress = address,
+        onArm = onArm,
+        onDisarm = onDisarm,
+        onRegister = onRegister,
+        modifier = modifier,
+        registerLabel = stringResource(
+            when {
+                needsRegister -> R.string.action_register_again
+                address != null -> R.string.action_add_umbrella
+                else -> R.string.action_register
+            },
+        ),
+        showReconnect = address != null && bleGranted && state.connection == Connection.DISCONNECTED && !needsRegister,
+        onReconnect = onReconnect,
+        bleGranted = bleGranted,
+        onRequestBle = onRequestBle,
+        notice = errorText(error) ?: state.info?.takeIf { it.needsAppUpdate }
+            ?.let { stringResource(R.string.error_app_update) },
+        noticeNeedsRegister = needsRegister,
+    )
 }
 
 @Composable
