@@ -32,8 +32,8 @@ app/src/main/java/com/umbrellaguard/app/
 │  ├─ GattQueue.kt     GATT 작업 순서 보장                        [구현됨]  APP_SPEC 5.3-3
 │  ├─ CommandTracker.kt 명령 완료 판정, 1초 재전송                 [구현됨]  APP_SPEC F-3, 3.2
 │  ├─ BleLog.kt        TX/RX/상태 로그                            [구현됨]
-│  └─ GuardService.kt  Foreground Service (연결 유지)             [구현됨]  APP_SPEC 5.4, F-5, F-6
-├─ notify/Notifications.kt  알림 채널 2개, 경보·끊김 알림          [구현됨]  F-5, F-6
+│  └─ GuardService.kt  Foreground Service (연결 유지)             [구현됨]  APP_SPEC 5.4, F-5, F-6, F-8
+├─ notify/Notifications.kt  알림 채널 2개, 경보·끊김·재시작 알림   [구현됨]  F-5, F-6, F-8
 ├─ notify/AlarmVibrator.kt  해제할 때까지 반복 진동               [구현됨]  F-5
 ├─ data/DeviceStore.kt      등록된 MAC 저장 (PIN은 저장 안 함)    [구현됨]
 ├─ ui/DeviceScreen.kt       상태, 보호 시작/해제 버튼             [구현됨]  F-2, F-3

@@ -49,7 +49,7 @@ import kotlin.math.min
  * 그래서 내부 상태에 잠금이 필요 없다. UI 는 [state], [scan] 을 구독한다.
  *
  * 여기서 하지 않는 것: 본딩/PIN 입력(F-1)은 DevicePairer, 경보 알림(F-5)과 끊김 10 초 경고(F-6)는
- * GuardService 가 맡는다. 재시작 안내(F-8), 30 초 PING(R-3)은 아직 없다.
+ * GuardService 가 맡는다. 재시작 안내(F-8)도 GuardService 가 하고, 30 초 PING(R-3)은 아직 없다.
  */
 @SuppressLint("MissingPermission") // 모든 진입점에서 hasPermissions() 로 먼저 확인한다
 class BleClient(context: Context) {
