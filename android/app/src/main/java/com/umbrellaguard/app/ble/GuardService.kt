@@ -43,8 +43,10 @@ import kotlinx.coroutines.launch
  *
  * 경보 알림(F-5): 앱이 백그라운드일 때 경보가 나면 알림 1 회 + "해제" 액션 -> DISARM 전송 ([watchAlarm])
  *
+ * 연결 끊김 알림(F-6): 보호 중 10 초 넘게 끊기면 알림, 다시 연결되면 닫음 ([watchDisconnect])
+ *
  * TODO(다음 단계):
- *  - 끊김 10 초 경고(F-6), 재시작 안내(F-8) 구현 뒤 START_STICKY 로 바꿀지 결정
+ *  - 재시작 안내(F-8) 구현 뒤 START_STICKY 로 바꿀지 결정
  *  - DISARMED 가 되면 stopSelf() 할지 결정 (APP_SPEC 5.4)
  */
 class GuardService : Service() {
@@ -53,6 +55,7 @@ class GuardService : Service() {
     private var watchJob: Job? = null
     private var gaveUpJob: Job? = null
     private var alarmJob: Job? = null
+    private var disconnectJob: Job? = null
     private val vibrator by lazy { AlarmVibrator(this) }
 
     private val client: BleClient get() = (application as UmbrellaGuardApp).bleClient
@@ -93,6 +96,7 @@ class GuardService : Service() {
             }
         }
         if (alarmJob == null) alarmJob = scope.launch { watchAlarm() }
+        if (disconnectJob == null) disconnectJob = scope.launch { watchDisconnect() }
         if (gaveUpJob == null) {
             // 복구 불가 오류(본딩 없음, 인증 오류 등)로 BleClient 가 재연결을 포기하면 서비스도 멈춘다.
             // 그대로 두면 "기기 연결 확인 중" 알림이 계속 떠 있다.
@@ -162,23 +166,57 @@ class GuardService : Service() {
     }
 
     private fun showAlarmNotification() {
-        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) {
-            BleLog.err("알림 권한이 없어 경보 알림을 띄우지 못함")
-            return
-        }
-        val open = PendingIntent.getActivity(
-            this, 0,
-            packageManager.getLaunchIntentForPackage(packageName),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+        if (!canNotify("경보")) return
         val disarm = PendingIntent.getService(
             this, 1,
             Intent(this, GuardService::class.java).setAction(ACTION_DISARM),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        notifications().notify(Notifications.ID_ALARM, Notifications.alarm(this, open, disarm))
+        notifications().notify(Notifications.ID_ALARM, Notifications.alarm(this, openAppIntent(), disarm))
         BleLog.evt("경보 알림 표시")
     }
+
+    /**
+     * 연결 끊김 알림 (F-6): 보호 중(준비 중·보호 중·경보)에 연결이 끊기고
+     * [DISCONNECT_WARN_MILLIS] 안에 다시 연결되지 않으면 띄운다. 다시 연결되면 닫는다.
+     * 해제 상태에서 끊긴 경우는 알리지 않는다. 재연결 자체는 BleClient 가 한다.
+     */
+    private suspend fun watchDisconnect() {
+        var guarding = false
+        scope.launch {
+            // 마지막으로 연결돼 있을 때의 모드를 기억한다 (끊기면 모드를 알 수 없으므로)
+            client.state.collect { s ->
+                if (s.connection == Connection.CONNECTED && s.mode != null) guarding = s.mode != Mode.DISARMED
+            }
+        }
+        client.state
+            .map { it.connection == Connection.CONNECTED }
+            .distinctUntilChanged()
+            .collectLatest { connected ->
+                if (connected) {
+                    notifications().cancel(Notifications.ID_DISCONNECT)
+                    return@collectLatest
+                }
+                if (!guarding) return@collectLatest
+                delay(DISCONNECT_WARN_MILLIS)
+                if (guarding && canNotify("연결 끊김")) {
+                    notifications().notify(Notifications.ID_DISCONNECT, Notifications.disconnected(this, openAppIntent()))
+                    BleLog.evt("연결 끊김 알림 표시")
+                }
+            }
+    }
+
+    private fun canNotify(what: String): Boolean {
+        val ok = NotificationManagerCompat.from(this).areNotificationsEnabled()
+        if (!ok) BleLog.err("알림 권한이 없어 $what 알림을 띄우지 못함")
+        return ok
+    }
+
+    private fun openAppIntent(): PendingIntent = PendingIntent.getActivity(
+        this, 0,
+        packageManager.getLaunchIntentForPackage(packageName),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
 
     private fun notifications() = getSystemService(NotificationManager::class.java)
 
@@ -191,6 +229,7 @@ class GuardService : Service() {
         private const val EXTRA_ADDRESS = "address"
         private const val ACTION_DISARM = "com.umbrellaguard.app.action.DISARM"
         private const val BACKGROUND_SETTLE_MILLIS = 700L
+        private const val DISCONNECT_WARN_MILLIS = 10_000L  // APP_SPEC F-6: 10 초
 
         /** 서비스를 시작하고 [address] 기기에 연결한다. 권한이 없으면 시작하지 않고 false. */
         fun start(context: Context, address: String): Boolean {

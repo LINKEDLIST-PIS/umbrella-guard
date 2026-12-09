@@ -14,6 +14,7 @@ object Notifications {
     const val CH_ALARM = "guard_alarm"
     const val ID_STATUS = 1
     const val ID_ALARM = 2
+    const val ID_DISCONNECT = 3
 
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -65,7 +66,23 @@ object Notifications {
             .addAction(0, context.getString(R.string.action_disarm), disarm)
             .build()
 
+    /** 연결 끊김 알림 (APP_SPEC F-6). 경보 채널(높은 우선순위)을 쓴다. 누르면 앱을 연다. */
+    fun disconnected(context: Context, open: PendingIntent): Notification =
+        NotificationCompat.Builder(context, CH_ALARM)
+            .setSmallIcon(R.drawable.ic_umbrella)
+            .setColor(ALARM_COLOR)
+            .setContentTitle(context.getString(R.string.disconnect_title))
+            .setContentText(context.getString(R.string.disconnect_text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .setContentIntent(open)
+            .build()
+
     private const val ALARM_COLOR = 0xFFD9463E.toInt()
 
-    // TODO(F-6, F-8): 연결 끊김 알림, 재시작 안내 알림
+    // TODO(F-8): 재시작 안내 알림
 }

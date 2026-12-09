@@ -11,6 +11,8 @@
     <string name="status_alarm">도난 경보 발생</string>
     <string name="alarm_title">우산이 움직였어요!</string>
     <string name="alarm_text">보호 중인 우산에서 움직임이 감지됐습니다. 확인하세요.</string>
+    <string name="disconnect_title">우산과 연결이 끊겼습니다</string>
+    <string name="disconnect_text">보호 중인 우산과 10초 넘게 연결되지 않았습니다. 우산을 확인하세요.</string>
 
     <!-- 상태 표시 (APP_SPEC F-2) -->
     <string name="state_disarmed">보호 꺼짐</string>
