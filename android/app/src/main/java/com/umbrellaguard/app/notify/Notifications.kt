@@ -15,6 +15,7 @@ object Notifications {
     const val ID_STATUS = 1
     const val ID_ALARM = 2
     const val ID_DISCONNECT = 3
+    const val ID_RESTART = 4
 
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
@@ -68,11 +69,19 @@ object Notifications {
 
     /** 연결 끊김 알림 (APP_SPEC F-6). 경보 채널(높은 우선순위)을 쓴다. 누르면 앱을 연다. */
     fun disconnected(context: Context, open: PendingIntent): Notification =
+        warning(context, open, R.string.disconnect_title, R.string.disconnect_text)
+
+    /** 기기 재시작 안내 (APP_SPEC F-8, 3.4). 끊김 알림과 같은 모양. */
+    fun restarted(context: Context, open: PendingIntent): Notification =
+        warning(context, open, R.string.restart_title, R.string.restart_text)
+
+    private fun warning(context: Context, open: PendingIntent, title: Int, text: Int): Notification =
         NotificationCompat.Builder(context, CH_ALARM)
             .setSmallIcon(R.drawable.ic_umbrella)
             .setColor(ALARM_COLOR)
-            .setContentTitle(context.getString(R.string.disconnect_title))
-            .setContentText(context.getString(R.string.disconnect_text))
+            .setContentTitle(context.getString(title))
+            .setContentText(context.getString(text))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(context.getString(text)))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -83,6 +92,4 @@ object Notifications {
             .build()
 
     private const val ALARM_COLOR = 0xFFD9463E.toInt()
-
-    // TODO(F-8): 재시작 안내 알림
 }

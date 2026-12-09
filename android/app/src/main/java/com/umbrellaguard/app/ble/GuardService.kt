@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.umbrellaguard.app.R
@@ -45,8 +46,10 @@ import kotlinx.coroutines.launch
  *
  * 연결 끊김 알림(F-6): 보호 중 10 초 넘게 끊기면 알림, 다시 연결되면 닫음 ([watchDisconnect])
  *
+ * 재시작 안내(F-8): 해제를 누르지 않았는데 보호 중에서 해제 상태로 바뀌면 알림 ([watchRestart])
+ *
  * TODO(다음 단계):
- *  - 재시작 안내(F-8) 구현 뒤 START_STICKY 로 바꿀지 결정
+ *  - START_STICKY 로 바꿀지 결정 (시스템이 재시작한 서비스는 주소를 모름)
  *  - DISARMED 가 되면 stopSelf() 할지 결정 (APP_SPEC 5.4)
  */
 class GuardService : Service() {
@@ -56,6 +59,7 @@ class GuardService : Service() {
     private var gaveUpJob: Job? = null
     private var alarmJob: Job? = null
     private var disconnectJob: Job? = null
+    private var restartJob: Job? = null
     private val vibrator by lazy { AlarmVibrator(this) }
 
     private val client: BleClient get() = (application as UmbrellaGuardApp).bleClient
@@ -97,6 +101,7 @@ class GuardService : Service() {
         }
         if (alarmJob == null) alarmJob = scope.launch { watchAlarm() }
         if (disconnectJob == null) disconnectJob = scope.launch { watchDisconnect() }
+        if (restartJob == null) restartJob = scope.launch { watchRestart() }
         if (gaveUpJob == null) {
             // 복구 불가 오류(본딩 없음, 인증 오류 등)로 BleClient 가 재연결을 포기하면 서비스도 멈춘다.
             // 그대로 두면 "기기 연결 확인 중" 알림이 계속 떠 있다.
@@ -206,6 +211,36 @@ class GuardService : Service() {
             }
     }
 
+    /**
+     * 재시작 안내 (F-8, APP_SPEC 3.4): 기기는 재부팅하면 항상 DISARMED 로 시작한다.
+     * 그래서 사용자가 해제(DISARM)를 보내지 않았는데 보호 중(준비 중·보호 중·경보)에서
+     * DISARMED 로 바뀌면 기기가 재시작된 것으로 보고 알린다.
+     * - 전원을 완전히 끈 경우: 끊겼다가 다시 연결된 뒤 STATUS 응답으로 DISARMED 를 받음
+     * - 아두이노만 리셋된 경우: 연결이 유지된 채 펌웨어가 부팅하며 STATE:DISARMED 를 보냄
+     * 앱에서(알림의 "해제" 포함) DISARM 을 보낸 직후 [USER_DISARM_WINDOW_MILLIS] 안의 해제는 제외한다.
+     * 다시 보호를 시작하면 알림을 닫는다.
+     */
+    private suspend fun watchRestart() {
+        var guarding = false
+        var userDisarmAt = Long.MIN_VALUE / 2
+        client.state.collect { s ->
+            val now = SystemClock.elapsedRealtime()
+            if (s.pendingCommand == Command.DISARM) userDisarmAt = now
+            // 끊긴 동안이나 모드를 모를 때는 마지막으로 연결돼 있을 때의 모드를 그대로 둔다
+            if (s.connection != Connection.CONNECTED || s.mode == null) return@collect
+            val nowGuarding = s.mode != Mode.DISARMED
+            if (nowGuarding) {
+                notifications().cancel(Notifications.ID_RESTART)
+            } else if (guarding && now - userDisarmAt > USER_DISARM_WINDOW_MILLIS) {
+                BleLog.evt("해제 요청 없이 DISARMED -> 기기 재시작으로 판단")
+                if (canNotify("재시작")) {
+                    notifications().notify(Notifications.ID_RESTART, Notifications.restarted(this, openAppIntent()))
+                }
+            }
+            guarding = nowGuarding
+        }
+    }
+
     private fun canNotify(what: String): Boolean {
         val ok = NotificationManagerCompat.from(this).areNotificationsEnabled()
         if (!ok) BleLog.err("알림 권한이 없어 $what 알림을 띄우지 못함")
@@ -230,6 +265,8 @@ class GuardService : Service() {
         private const val ACTION_DISARM = "com.umbrellaguard.app.action.DISARM"
         private const val BACKGROUND_SETTLE_MILLIS = 700L
         private const val DISCONNECT_WARN_MILLIS = 10_000L  // APP_SPEC F-6: 10 초
+        // DISARM 전송부터 STATE:DISARMED 수신까지 (1 초 무응답 시 재전송 1 회를 넉넉히 포함)
+        private const val USER_DISARM_WINDOW_MILLIS = 5_000L
 
         /** 서비스를 시작하고 [address] 기기에 연결한다. 권한이 없으면 시작하지 않고 false. */
         fun start(context: Context, address: String): Boolean {
