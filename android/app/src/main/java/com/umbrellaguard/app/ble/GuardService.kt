@@ -14,7 +14,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.umbrellaguard.app.R
 import com.umbrellaguard.app.UmbrellaGuardApp
-import com.umbrellaguard.app.notify.AlarmVibrator
+import com.umbrellaguard.app.notify.AlarmAlert
 import com.umbrellaguard.app.notify.Notifications
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -60,7 +60,7 @@ class GuardService : Service() {
     private var alarmJob: Job? = null
     private var disconnectJob: Job? = null
     private var restartJob: Job? = null
-    private val vibrator by lazy { AlarmVibrator(this) }
+    private val alert by lazy { AlarmAlert(this) }
 
     private val client: BleClient get() = (application as UmbrellaGuardApp).bleClient
 
@@ -70,7 +70,7 @@ class GuardService : Service() {
         // 경보 알림의 "해제" 버튼 (F-5). 알림은 기기가 STATE:DISARMED 를 보내면 닫는다.
         if (intent?.action == ACTION_DISARM) {
             BleLog.evt("경보 알림에서 해제 요청")
-            vibrator.stop()
+            alert.stop()
             client.send(Command.DISARM)
             if (watchJob == null) stopSelf(startId)
             return START_NOT_STICKY
@@ -122,7 +122,7 @@ class GuardService : Service() {
     }
 
     override fun onDestroy() {
-        vibrator.stop()
+        alert.stop()
         scope.cancel()
         super.onDestroy()
     }
@@ -155,12 +155,12 @@ class GuardService : Service() {
         combine(alarm, app.foreground) { a, fg -> a to fg }.collectLatest { (inAlarm, foreground) ->
             if (!inAlarm) {
                 notified = false
-                vibrator.stop()
+                alert.stop()
                 notifications().cancel(Notifications.ID_ALARM)
                 return@collectLatest
             }
-            // 진동은 앱이 화면에 있든 없든 해제할 때까지 계속
-            vibrator.start()
+            // 소리·진동은 앱이 화면에 있든 없든 해제할 때까지 계속 (휴대폰 모드를 따름)
+            alert.start()
             if (!foreground && !notified) {
                 // 화면 회전처럼 잠깐 Activity 가 멈추는 경우는 무시한다
                 delay(BACKGROUND_SETTLE_MILLIS)
