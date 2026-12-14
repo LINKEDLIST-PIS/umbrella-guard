@@ -3,8 +3,9 @@
     <string name="app_name">Umbrella Guard</string>
 
     <!-- 알림 채널 (APP_SPEC 5.4) -->
-    <string name="channel_status">보관 상태</string>
-    <string name="channel_alarm">도난 경보</string>
+    <string name="channel_status">보호 상태</string>
+    <string name="channel_theft">도난 경보</string>
+    <string name="channel_alarm">연결 경고</string>
     <string name="status_connecting">기기 연결 확인 중</string>
     <string name="status_connected">기기 연결됨 · 보호 꺼짐</string>
     <string name="status_guarding">우산 보호 중 · 연결됨</string>
