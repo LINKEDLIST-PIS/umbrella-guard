@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 런처/시작 화면 아이콘 전경: 흰 우산 (108dp 중 가운데) -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_umbrella"
+    android:inset="30%" />

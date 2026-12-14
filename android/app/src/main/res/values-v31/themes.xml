@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ 시스템 시작 화면도 같은 색과 로고로 맞춘다 -->
+    <style name="Theme.UmbrellaGuard.Launch" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/ug_blue</item>
+        <item name="android:windowSplashScreenBackground">@color/ug_blue</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+    </style>
+</resources>
