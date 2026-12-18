@@ -8,16 +8,18 @@
 사용
   python tools/analyze_log.py logs/device-monitor-xxx.log
   python tools/analyze_log.py LOG04.CSV --plot              # PNG 그래프도 저장
-  python tools/analyze_log.py a.log --rate 1500 --angle 25  # 감지기(fw 1.1) 파라미터 바꿔 보기
+  python tools/analyze_log.py a.log --rate 1500 --angle 25  # 감지기 파라미터 바꿔 보기
+  python tools/analyze_log.py a.log --sustain-rate 0          # '계속 움직임' 조건 끄기 (fw 1.2 이전처럼)
 
 해석 기준 (MPU-6050 기본 범위)
   가속도 16384 LSB = 1 g,  자이로 131 LSB = 1 dps
   dAcc = |ax-기준| + |ay-기준| + |az-기준|
   gsum = |gx| + |gy| + |gz|
 
-main 감지기 (fw 1.1.0, src/main/main.cpp 와 같은 정수 연산)
+main 감지기 (fw 1.1.0 이후, src/main/main.cpp 와 같은 정수 연산)
   길이 방향 축 = 기준 가속도에서 절댓값이 가장 큰 축
   rate  = 나머지 두 축 |g - 오프셋| 합의 EMA(1/32)          > --rate  이면 경보
+  rate > --sustain-rate 가 --sustain-sec 초 연속이면 경보 (fw 1.3.0, 0 이면 끔)
   angle = 가속도 EMA(1/16) 방향과 기준 자세 사이 각도(도)   > --angle 이면 경보
   기준 자세/자이로 오프셋은 펌웨어의 SETTLING 대신 '가장 조용한 1 초' 평균을 쓴다.
   --acc/--gyro/--count 는 이전 방식(fw 1.0) 비교용.
@@ -38,9 +40,11 @@ ROW_RE = re.compile(r"^\s*(-?\d+(?:,-?\d+){7})\s*$")
 HEADER_RE = re.compile(r"-----\s*(\S+)\s*시작\s*-----")
 END_RE = re.compile(r"-----\s*끝\s*-----")
 
-# main.cpp (fw 1.1.0) 기본값
-DEFAULT_RATE = 1200      # TILT_RATE_THRESH
-DEFAULT_ANGLE = 20.0     # TILT_ANGLE_DEG
+# main.cpp (fw 1.3.0) 기본값
+DEFAULT_RATE = 3500      # TILT_RATE_THRESH
+DEFAULT_SUSTAIN_RATE = 700   # SUSTAIN_RATE
+DEFAULT_SUSTAIN_SEC = 5.0    # SUSTAIN_SAMPLES / 50 Hz
+DEFAULT_ANGLE = 45.0     # TILT_ANGLE_DEG
 RATE_SHIFT = 5           # TILT_RATE_SHIFT (EMA 1/32)
 ACC_SHIFT = 4            # ACC_EMA_SHIFT   (EMA 1/16)
 
@@ -148,8 +152,10 @@ def find_events(d: np.ndarray, base: np.ndarray):
 REARM_QUIET_SAMPLES = 100  # 시뮬레이션: 경보 후 2 초 조용하면 다시 ARMED 로 간주
 
 
-def simulate_v11(d: np.ndarray, base: np.ndarray, goff: np.ndarray, rate_thr: int, angle_deg: float):
-    """fw 1.1.0 의 ARMED 판정을 정수 연산까지 그대로 재현.
+def simulate_v11(d: np.ndarray, base: np.ndarray, goff: np.ndarray, rate_thr: int, angle_deg: float,
+                 sustain_rate: int = DEFAULT_SUSTAIN_RATE, sustain_sec: float = DEFAULT_SUSTAIN_SEC):
+    """main 의 ARMED 판정(fw 1.1.0 + fw 1.3.0 '계속 움직임' 조건)을 정수 연산까지 그대로 재현.
+    sustain_rate <= 0 이면 '계속 움직임' 조건을 끈다.
     실제 main 은 경보 후 DISARM 까지 유지되므로, 여기서는 경보 후 2 초 동안 조용해지면
     같은 기준으로 다시 무장한 것으로 보고 경보 '발생 횟수'를 센다.
     반환: (경보 시각 목록, rate EMA 배열, angle 배열)"""
@@ -164,10 +170,13 @@ def simulate_v11(d: np.ndarray, base: np.ndarray, goff: np.ndarray, rate_thr: in
     gsum = np.abs(d[:, 4:7]).sum(axis=1)
     raw_quiet = (dacc <= 1500) & (gsum <= 1500)
 
+    sustain_n = int(round(sustain_sec * 1000 / SAMPLE_MS))
+
     def reset():
         return 0, [v << ACC_SHIFT for v in base_i]
 
     rate_q, acc_q = reset()
+    sustain = 0
     rates = np.zeros(len(d))
     angles = np.zeros(len(d))
     alarms, alarmed, quiet = [], False, 0
@@ -179,10 +188,12 @@ def simulate_v11(d: np.ndarray, base: np.ndarray, goff: np.ndarray, rate_thr: in
             if quiet >= REARM_QUIET_SAMPLES:
                 alarmed = False
                 rate_q, acc_q = reset()
+                sustain = 0
             continue
         r = sum(abs(g[k] - goff_i[k]) for k in lateral)
         rate_q += r - (rate_q >> RATE_SHIFT)
         rate = rate_q >> RATE_SHIFT
+        sustain = min(sustain + 1, sustain_n) if rate > sustain_rate else 0
         for k in range(3):
             acc_q[k] += a[k] - (acc_q[k] >> ACC_SHIFT)
         lp = [acc_q[k] >> ACC_SHIFT for k in range(3)]
@@ -190,7 +201,8 @@ def simulate_v11(d: np.ndarray, base: np.ndarray, goff: np.ndarray, rate_thr: in
         c = (sum(lp[k] * base_i[k] for k in range(3)) / (n * base_norm)) if n >= 1 else 1.0
         rates[i] = rate
         angles[i] = math.degrees(math.acos(max(-1.0, min(1.0, c))))
-        if rate > rate_thr or c < cos_thr:
+        sustained = sustain_rate > 0 and sustain >= sustain_n
+        if rate > rate_thr or sustained or c < cos_thr:
             alarms.append(int(d[i, 0]))
             alarmed, quiet = True, 0
     return alarms, rates, angles
@@ -267,8 +279,9 @@ def report(seg: Segment, args) -> None:
             m = int(d[np.searchsorted(t, a), 7])
             print(f"     {fmt_s(a)}  mark={m}  " + (f"<- 이벤트 '{ev['kind']}'" if ev else "<- 이벤트 밖"))
 
-    alarms, rates, angles = simulate_v11(d, base, goff, args.rate, args.angle)
-    print(f"  main 감지기 시뮬레이션 [fw 1.1] (RATE>{args.rate}, ANGLE>{args.angle:g}°): 경보 {len(alarms)} 회"
+    alarms, rates, angles = simulate_v11(d, base, goff, args.rate, args.angle, args.sustain_rate, args.sustain_sec)
+    print(f"  main 감지기 시뮬레이션 (RATE>{args.rate}, RATE>{args.sustain_rate} {args.sustain_sec:g}s 연속, "
+          f"ANGLE>{args.angle:g}°): 경보 {len(alarms)} 회"
           f"   | 정지 구간 rate 최대 {rates[quiet].max() if quiet.any() else float('nan'):.0f}")
     show(alarms)
     legacy = simulate_legacy(d, base, args.acc, args.gyro, args.count)
@@ -315,7 +328,7 @@ def plot(seg, d, rates, angles, events, alarms, args):
     for al in alarms:
         for a in ax:
             a.axvline(al / 1000, color="red", lw=1)
-    fig.suptitle(f"{seg.name}  (주황=움직임 이벤트, 빨간 선=fw 1.1 경보)")
+    fig.suptitle(f"{seg.name}  (주황=움직임 이벤트, 빨간 선=main 감지기 경보)")
     fig.tight_layout()
     out = Path(args.outdir) / f"{Path(seg.name).stem}.png"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -328,6 +341,10 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("files", nargs="+", type=Path)
     ap.add_argument("--rate", type=int, default=DEFAULT_RATE, help="TILT_RATE_THRESH (기본 %(default)s)")
+    ap.add_argument("--sustain-rate", type=int, default=DEFAULT_SUSTAIN_RATE,
+                    help="SUSTAIN_RATE, 0 이면 '계속 움직임' 조건 끔 (기본 %(default)s)")
+    ap.add_argument("--sustain-sec", type=float, default=DEFAULT_SUSTAIN_SEC,
+                    help="SUSTAIN_SAMPLES 를 초로 (기본 %(default)s)")
     ap.add_argument("--angle", type=float, default=DEFAULT_ANGLE, help="TILT_ANGLE_DEG (기본 %(default)s)")
     ap.add_argument("--acc", type=int, default=DEFAULT_ACC, help="이전 방식 ACC_THRESH (기본 %(default)s)")
     ap.add_argument("--gyro", type=int, default=DEFAULT_GYRO, help="이전 방식 GYRO_THRESH (기본 %(default)s)")

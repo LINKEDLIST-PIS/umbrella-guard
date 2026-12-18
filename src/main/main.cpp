@@ -6,14 +6,17 @@
 //   ARMED    : 보관 모드. 아래 감지 조건을 만족하면 ALARM
 //   ALARM    : 부저 울림 + "ALERT:MOVED" 주기 전송. DISARM 명령으로 해제
 //
-// 감지 방식 (fw 1.1.0, logs/device-monitor-261126-095043.log 의 LOG07 실험 분석 결과)
+// 감지 방식 (fw 1.3.0, 세로 설치 기준)
 //   우산 길이 방향 축 = ARM 시 중력과 가장 가까운 축. 나머지 두 축의 회전이 '기울이는 회전'.
-//   - 툭 침   : 길이 방향 축 비틀림이 크고, 기울이는 회전은 0.3 초 안에 사라짐
-//   - 들기/꺼냄: 기울이는 회전이 0.5 초 이상 이어짐
-//   경보 조건 (둘 중 하나)
-//   1) 기울이는 회전(|g1|+|g2|, 오프셋 제거)의 지수이동평균(1/32) > TILT_RATE_THRESH
-//   2) 가속도 지수이동평균(1/16) 방향이 기준 자세에서 TILT_ANGLE_DEG 이상 기울어짐
-//      (회전 없이 천천히 들어 올리는 경우 보완)
+//   rate = 기울이는 회전(|g1|+|g2|, 오프셋 제거)의 지수이동평균(1/32)
+//   경보 조건 (셋 중 하나)
+//   1) rate > TILT_RATE_THRESH                         -> 꽂이에서 빠르게 뽑음
+//   2) rate > SUSTAIN_RATE 가 SUSTAIN_SAMPLES 동안 연속 -> 뽑아서 들고 감 (계속 흔들림)
+//   3) 가속도 EMA(1/16) 방향이 기준 자세에서 TILT_ANGLE_DEG 이상 기울어짐 -> 눕혀서 들고 감
+//   근거 (logs/sd-261218): 한 번씩 한 옆 우산·들기는 rate>700 연속 3.7 s 이하,
+//   들고 걷기는 21~24 s (rate 최대 2,673~3,458 로 1) 에 못 미침). LOG39 꺼냄 rate 3,875~5,397.
+//   옆 우산에 밀리면 실제로 25~32° 기울기 때문에 3) 은 45° 로 둔다. 살짝 들기는 잡지 않는다.
+//   옆 우산을 쉬지 않고 연달아 넣고 빼는 등 5 초 넘게 계속 흔들면 2) 로 경보가 울린다.
 //
 // BLE / 시리얼 프로토콜은 docs/APP_SPEC.md 참고 (PROTO_VERSION 과 함께 관리).
 //   앱 -> 기기 : ARM, DISARM, STATUS, PING, INFO   (줄바꿈 또는 100 ms 무입력으로 종료)
@@ -31,16 +34,18 @@
 #include "ble_state.h"
 
 // ---- 버전 (프로토콜을 바꾸면 PROTO_VERSION 을 올리고 docs/APP_SPEC.md 갱신) ----
-#define FW_VERSION    "1.1.0"
+#define FW_VERSION    "1.3.0"
 #define PROTO_VERSION "1"
 
 // ---- 튜닝 값 (tools/analyze_log.py 의 --rate / --angle 과 같은 의미) ----
 constexpr uint16_t SAMPLE_PERIOD_MS  = 20;    // 50 Hz
 constexpr uint16_t SETTLE_MS         = 3000;  // ARM 후 내려놓을 시간
 constexpr uint8_t  BASELINE_SAMPLES  = 25;    // SETTLING 마지막 0.5 초 평균을 기준으로
-constexpr int32_t  TILT_RATE_THRESH  = 1200;  // 기울이는 회전 EMA (LSB, 131 LSB = 1 dps)
+constexpr int32_t  TILT_RATE_THRESH  = 3500;  // 기울이는 회전 EMA (LSB, 131 LSB = 1 dps)
 constexpr uint8_t  TILT_RATE_SHIFT   = 5;     // EMA 계수 1/32 (시정수 약 0.64 s)
-constexpr float    TILT_ANGLE_DEG    = 20.0f; // 기준 자세 대비 기울기 경보 각도
+constexpr int32_t  SUSTAIN_RATE      = 700;   // '계속 움직임' 판정 rate EMA 기준
+constexpr uint16_t SUSTAIN_SAMPLES   = 250;   // 위 기준을 이만큼 연속으로 넘으면 경보 (5 s)
+constexpr float    TILT_ANGLE_DEG    = 45.0f; // 기준 자세 대비 기울기 경보 각도
 constexpr uint8_t  ACC_EMA_SHIFT     = 4;     // 가속도 EMA 계수 1/16 (시정수 약 0.32 s)
 constexpr uint16_t ALERT_REPEAT_MS   = 2000;  // ALARM 중 ALERT 재전송 주기
 constexpr uint16_t BEEP_ON_MS        = 200;
@@ -74,6 +79,7 @@ float tiltCos = 0.94f; // cos(TILT_ANGLE_DEG), setup 에서 계산
 // 판정 상태 (고정소수점 EMA: 실제 값 = Q >> SHIFT)
 int32_t rateQ = 0;
 int32_t accQ[3];
+uint16_t sustainCount = 0;  // rate EMA > SUSTAIN_RATE 연속 샘플 수
 
 // ---- 출력: 한 줄을 시리얼과 (연결 시) BLE 로 동시에 보낸다 ----
 // prefix 와 value 를 붙여 "STATE:ARMED" 같은 한 줄을 만든다. value 는 생략 가능.
@@ -146,8 +152,13 @@ static void handleCommand(char* s, bool fromSerial) {
   } else if (fromSerial && strcmp(s, "DEBUG") == 0) {
     debugOut = !debugOut;
     if (debugOut) {
-      Serial.print(F("# DEBUG ON (ARMED 에서 출력): rate,angle_deg  경보 기준 rate>"));
+      Serial.print(F("# DEBUG ON (ARMED 에서 출력): rate,angle_deg,sustain_s  경보 기준 rate>"));
       Serial.print(TILT_RATE_THRESH);
+      Serial.print(F(" 또는 rate>"));
+      Serial.print(SUSTAIN_RATE);
+      Serial.print(F(" 연속 "));
+      Serial.print(SUSTAIN_SAMPLES * SAMPLE_PERIOD_MS / 1000);
+      Serial.print(F("s"));
       Serial.print(F(" 또는 angle>"));
       Serial.println(TILT_ANGLE_DEG, 0);
     } else {
@@ -198,6 +209,7 @@ static void finishBaseline() {
   baseNorm = sqrtf((float)baseA[0] * baseA[0] + (float)baseA[1] * baseA[1] + (float)baseA[2] * baseA[2]);
   if (baseNorm < 1.0f) baseNorm = 1.0f;
   rateQ = 0;
+  sustainCount = 0;
 }
 
 // 현재 가속도 EMA 방향과 기준 자세 사이 각도의 cos
@@ -240,6 +252,11 @@ static void sampleMotion() {
   }
   rateQ += rate - (rateQ >> TILT_RATE_SHIFT);
   int32_t rateEma = rateQ >> TILT_RATE_SHIFT;
+  if (rateEma > SUSTAIN_RATE) {
+    if (sustainCount < SUSTAIN_SAMPLES) sustainCount++;
+  } else {
+    sustainCount = 0;
+  }
 
   // 2) 자세 기울기
   for (uint8_t i = 0; i < 3; i++) accQ[i] += a[i] - (accQ[i] >> ACC_EMA_SHIFT);
@@ -250,10 +267,12 @@ static void sampleMotion() {
     Serial.print(F("# "));
     Serial.print(rateEma);
     Serial.print(',');
-    Serial.println(degrees(acosf(constrain(c, -1.0f, 1.0f))), 1);
+    Serial.print(degrees(acosf(constrain(c, -1.0f, 1.0f))), 1);
+    Serial.print(',');
+    Serial.println(sustainCount * SAMPLE_PERIOD_MS / 100 / 10.0f, 1);
   }
 
-  if (rateEma > TILT_RATE_THRESH || c < tiltCos) {
+  if (rateEma > TILT_RATE_THRESH || sustainCount >= SUSTAIN_SAMPLES || c < tiltCos) {
     setMode(Mode::ALARM);
     lastAlert = millis() - ALERT_REPEAT_MS;  // 즉시 ALERT 전송
   }
